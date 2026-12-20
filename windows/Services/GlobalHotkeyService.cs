@@ -14,6 +14,7 @@ public class GlobalHotkeyService : IDisposable
     private HwndSource? _source;
     private IntPtr _hwnd;
     private bool _isDisposed;
+    private bool _isHandlingHotkey;
 
     public event Action<string?>? HotkeyTriggered;
 
@@ -62,7 +63,10 @@ public class GlobalHotkeyService : IDisposable
             if (id == HOTKEY_ALT_SHIFT_G || id == HOTKEY_CTRL_ALT_G)
             {
                 handled = true;
-                _ = OnHotkeyPressedAsync();
+                if (!_isHandlingHotkey)
+                {
+                    _ = OnHotkeyPressedAsync();
+                }
             }
         }
         return IntPtr.Zero;
@@ -70,26 +74,67 @@ public class GlobalHotkeyService : IDisposable
 
     private async Task OnHotkeyPressedAsync()
     {
-        // 1. Simulate Ctrl+C to copy current selection in active app
-        NativeMethods.SimulateCopy();
-
-        // 2. Short delay for clipboard update in external app
-        await Task.Delay(100);
-
-        string? copiedText = null;
+        _isHandlingHotkey = true;
         try
         {
-            if (Clipboard.ContainsText())
+            // If our own window is already the active foreground window, simply toggle/activate without sending synthetic Ctrl+C
+            if (_hwnd != IntPtr.Zero && NativeMethods.GetForegroundWindow() == _hwnd)
             {
-                copiedText = Clipboard.GetText();
+                HotkeyTriggered?.Invoke(null);
+                return;
             }
-        }
-        catch
-        {
-            // Clipboard access might fail if locked
-        }
 
-        HotkeyTriggered?.Invoke(copiedText);
+            // 1. Wait briefly (up to 180ms) for physical Alt / Shift keys to be released by the user
+            for (int i = 0; i < 12 && NativeMethods.AreAltOrShiftDown(); i++)
+            {
+                await Task.Delay(15);
+            }
+
+            // 2. Capture clipboard sequence number BEFORE sending Ctrl+C so we never grab stale old clipboard data
+            uint seqBefore = NativeMethods.GetClipboardSequenceNumber();
+
+            // 3. Release any remaining modifier state and simulate clean Ctrl+C in active external app
+            NativeMethods.SimulateCopy();
+
+            // 4. Poll up to 225ms for target application to update the Windows clipboard
+            bool clipboardUpdated = false;
+            for (int i = 0; i < 15; i++)
+            {
+                await Task.Delay(15);
+                if (NativeMethods.GetClipboardSequenceNumber() != seqBefore)
+                {
+                    clipboardUpdated = true;
+                    break;
+                }
+            }
+
+            string? copiedText = null;
+            if (clipboardUpdated)
+            {
+                // Retry clipboard read up to 3 times in case target app momentarily holds clipboard lock
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    try
+                    {
+                        if (Clipboard.ContainsText())
+                        {
+                            copiedText = Clipboard.GetText();
+                        }
+                        break;
+                    }
+                    catch
+                    {
+                        await Task.Delay(20);
+                    }
+                }
+            }
+
+            HotkeyTriggered?.Invoke(copiedText);
+        }
+        finally
+        {
+            _isHandlingHotkey = false;
+        }
     }
 
     public void Dispose()

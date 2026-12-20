@@ -369,21 +369,30 @@ CHANGES:
             failed++;
         }
 
-        // 8. Generate and verify multi-resolution app.ico
+        // 8. Generate and verify multi-resolution app.ico in Temp directory (keeps git tree clean)
         try
         {
-            var rootDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
-            var targetIco = Path.Combine(rootDir, "app.ico");
-            IconHelper.SaveMultiResIco(targetIco);
-            if (File.Exists(targetIco) && new FileInfo(targetIco).Length > 1000)
+            var targetIco = Path.Combine(Path.GetTempPath(), $"WritingTools_test_{Guid.NewGuid():N}.ico");
+            try
             {
-                Console.WriteLine($"✓ [PASS] Icon: Generated multi-resolution app.ico ({new FileInfo(targetIco).Length} bytes).");
-                passed++;
+                IconHelper.SaveMultiResIco(targetIco);
+                if (File.Exists(targetIco) && new FileInfo(targetIco).Length > 1000)
+                {
+                    Console.WriteLine($"✓ [PASS] Icon: Generated multi-resolution app.ico ({new FileInfo(targetIco).Length} bytes).");
+                    passed++;
+                }
+                else
+                {
+                    Console.WriteLine("✗ [FAIL] Icon: Generated file is missing or too small.");
+                    failed++;
+                }
             }
-            else
+            finally
             {
-                Console.WriteLine("✗ [FAIL] Icon: Generated file is missing or too small.");
-                failed++;
+                if (File.Exists(targetIco))
+                {
+                    try { File.Delete(targetIco); } catch { }
+                }
             }
         }
         catch (Exception ex)
@@ -841,6 +850,270 @@ CHANGES:
         catch (Exception ex)
         {
             Console.WriteLine($"✗ [FAIL] Brainstorm & Context Instructions: {ex.Message}");
+            failed++;
+        }
+
+        // 22. SmartCopyService Edge Cases (**CORRECTED:**, ### CONCISE:, Multi-Quote Preservation)
+        try
+        {
+            string mdReview = "### **CORRECTED:**\n\"Refund\" status was updated to \"Paid\".\n\n### **CONCISE:**\nRefund status is now Paid.\n\n### **CHANGES:**\n- fixed tense";
+            var corr = SmartCopyService.GetSmartCopyText(mdReview, AppMode.DetailedReview);
+            var conc = SmartCopyService.ExtractConciseSection(mdReview);
+            bool hasConc = SmartCopyService.HasConciseSection(mdReview);
+
+            // Single outer quote wrapper should unwrap when original draft had no quote
+            var singleWrapped = SmartCopyService.CleanArtifacts("\"Your refund has been processed.\"", "your refund was proceed");
+            // Intentionally quoted draft should preserve quotes
+            var intentionalQuote = SmartCopyService.CleanArtifacts("\"Hello world\"", "\"hello world\"");
+
+            if (corr == "\"Refund\" status was updated to \"Paid\"." &&
+                hasConc &&
+                conc == "Refund status is now Paid." &&
+                singleWrapped == "Your refund has been processed." &&
+                intentionalQuote == "\"Hello world\"")
+            {
+                Console.WriteLine("✓ [PASS] SmartCopy Edge Cases: Markdown **CORRECTED:** / CONCISE: extracted and multi-quote strings preserved.");
+                passed++;
+            }
+            else
+            {
+                Console.WriteLine($"✗ [FAIL] SmartCopy Edge Cases mismatch: corr='{corr}', conc='{conc}', single='{singleWrapped}', intent='{intentionalQuote}'");
+                failed++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"✗ [FAIL] SmartCopy Edge Cases: {ex.Message}");
+            failed++;
+        }
+
+        // 23. DiffService Prefix/Suffix Trimming & Bounded Memory on Large Texts
+        try
+        {
+            var longPrefix = string.Join(" ", Enumerable.Repeat("unchanged_prefix_word", 1800));
+            var longSuffix = string.Join(" ", Enumerable.Repeat("unchanged_suffix_word", 1800));
+            var origLarge = $"{longPrefix} old_typo_here {longSuffix}";
+            var modLarge = $"{longPrefix} fixed_word_here {longSuffix}";
+
+            var swDiff = System.Diagnostics.Stopwatch.StartNew();
+            var largeTokens = DiffService.ComputeDiff(origLarge, modLarge);
+            swDiff.Stop();
+
+            bool foundRemoved = largeTokens.Any(t => t.Type == DiffTokenType.Removed && t.Text.Contains("old_typo_here"));
+            bool foundAdded = largeTokens.Any(t => t.Type == DiffTokenType.Added && t.Text.Contains("fixed_word_here"));
+
+            // Also test fallback cap when middle changed slice exceeds MaxLcsMatrixCells (>1600 distinct changed tokens per side)
+            var hugeA = string.Join(" ", Enumerable.Range(1, 1700).Select(i => $"orig_{i}"));
+            var hugeB = string.Join(" ", Enumerable.Range(1, 1700).Select(i => $"mod_{i}"));
+            var hugeDiff = DiffService.ComputeDiff(hugeA, hugeB);
+            bool hugeSafe = hugeDiff.Count >= 2;
+
+            if (foundRemoved && foundAdded && swDiff.ElapsedMilliseconds < 1500 && hugeSafe)
+            {
+                Console.WriteLine($"✓ [PASS] DiffService Optimization: 3600-word diff trimmed & computed in {swDiff.ElapsedMilliseconds}ms with LOH memory cap.");
+                passed++;
+            }
+            else
+            {
+                Console.WriteLine($"✗ [FAIL] DiffService Optimization failed (removed={foundRemoved}, added={foundAdded}, ms={swDiff.ElapsedMilliseconds}).");
+                failed++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"✗ [FAIL] DiffService Optimization: {ex.Message}");
+            failed++;
+        }
+
+        // 24. RAM-Only History Privacy Mode, Single-Item Deletion & History Search
+        try
+        {
+            var tempSettingsPath = Path.Combine(Path.GetTempPath(), $"WritingTools_privacy_test_{Guid.NewGuid():N}.json");
+            try
+            {
+                var svc = new SettingsService(tempSettingsPath);
+                svc.Settings.SaveHistoryToDisk = false;
+                var h1 = new HistoryItem
+                {
+                    Mode = AppMode.Brainstorm,
+                    Tone = TonePreset.Internal,
+                    OriginalText = "escalate billing webhook 502",
+                    ResultText = "Summary: Billing webhook returned HTTP 502.",
+                    ModelId = "gemma-4-12b"
+                };
+                var h2 = new HistoryItem
+                {
+                    Mode = AppMode.QuickFix,
+                    Tone = TonePreset.Rephrase,
+                    OriginalText = "your refund is on the way",
+                    ResultText = "We have initiated your refund.",
+                    ModelId = "qwen-2.5"
+                };
+
+                svc.AddHistory(h1);
+                svc.AddHistory(h2);
+
+                // In-memory session must hold both items, while disk JSON must contain an empty RecentHistory array!
+                bool inRamOk = svc.Settings.RecentHistory.Count == 2;
+                var diskJson = File.ReadAllText(tempSettingsPath);
+                bool zeroOnDisk = !diskJson.Contains("billing webhook 502", StringComparison.OrdinalIgnoreCase) &&
+                                  !diskJson.Contains("initiated your refund", StringComparison.OrdinalIgnoreCase);
+
+                bool searchOk = h1.MatchesSearch("webhook") && h1.MatchesSearch("Internal") && !h1.MatchesSearch("nonexistent_xyz");
+                bool singleDeleteOk = svc.RemoveHistoryItem(h1.Id) && svc.Settings.RecentHistory.Count == 1 && svc.Settings.RecentHistory[0].Id == h2.Id;
+
+                if (inRamOk && zeroOnDisk && searchOk && singleDeleteOk)
+                {
+                    Console.WriteLine("✓ [PASS] History Privacy & Search: RAM-only mode wrote 0 history items to disk; search & single-item delete verified.");
+                    passed++;
+                }
+                else
+                {
+                    Console.WriteLine($"✗ [FAIL] History Privacy & Search mismatch (ram={inRamOk}, disk={zeroOnDisk}, search={searchOk}, del={singleDeleteOk}).");
+                    failed++;
+                }
+            }
+            finally
+            {
+                if (File.Exists(tempSettingsPath))
+                {
+                    try { File.Delete(tempSettingsPath); } catch { }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"✗ [FAIL] History Privacy & Search: {ex.Message}");
+            failed++;
+        }
+
+        // 25. 6-Slot Prompt Customization (Rephrase & Internal) & Non-Local URL Privacy Guard
+        try
+        {
+            var cfg = new AppSettings();
+            cfg.SetPromptByKey(AppSettings.PromptKeyRephrase, "Custom Rephrase Prompt <draft></draft>");
+            cfg.SetPromptByKey(AppSettings.PromptKeyInternal, "Custom Internal Prompt <draft></draft>");
+
+            bool customSaved = cfg.GetPromptByKey(AppSettings.PromptKeyRephrase) == "Custom Rephrase Prompt <draft></draft>" &&
+                               cfg.GetPromptByKey(AppSettings.PromptKeyInternal) == "Custom Internal Prompt <draft></draft>";
+
+            // Reset back to default removes custom entry
+            cfg.SetPromptByKey(AppSettings.PromptKeyRephrase, AppSettings.DefaultRephrasePrompt);
+            bool resetOk = !cfg.CustomSystemPrompts.ContainsKey(AppSettings.PromptKeyRephrase);
+
+            bool urlGuardOk = FlmApiService.IsLocalEndpoint("http://localhost:1234") &&
+                              FlmApiService.IsLocalEndpoint("http://127.0.0.1:52625") &&
+                              !FlmApiService.IsLocalEndpoint("https://api.openai.com/v1");
+
+            if (customSaved && resetOk && urlGuardOk)
+            {
+                Console.WriteLine("✓ [PASS] Prompt Slots & Network Guard: Rephrase/Internal custom prompts and non-local URL detector verified.");
+                passed++;
+            }
+            else
+            {
+                Console.WriteLine($"✗ [FAIL] Prompt Slots & Network Guard mismatch (saved={customSaved}, reset={resetOk}, guard={urlGuardOk}).");
+                failed++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"✗ [FAIL] Prompt Slots & Network Guard: {ex.Message}");
+            failed++;
+        }
+
+        // 26. UI Workflow Enhancements (Word Counter Fix, Use as Draft, Copy Concise, Quick Chips, Pin & Cancel Staging)
+        try
+        {
+            var tcs2 = new TaskCompletionSource<bool>();
+            var thread2 = new Thread(() =>
+            {
+                var tempSettingsFile = Path.Combine(Path.GetTempPath(), $"WritingTools_ui_test_{Guid.NewGuid():N}.json");
+                try
+                {
+                    if (System.Windows.Application.Current == null)
+                    {
+                        new System.Windows.Application();
+                    }
+
+                    var flm = new FlmApiService();
+                    var settings = new SettingsService(tempSettingsFile);
+                    var hotkey = new GlobalHotkeyService();
+                    var win = new MainWindow(flm, settings, hotkey);
+
+                    // 1. Word counter must include actual word count number (fixed missing {words} interpolation)
+                    win.SetMode(AppMode.QuickFix);
+                    win.DraftInputText = "Hello support team";
+                    bool draftCounterOk = win.DraftCounterText.StartsWith("3 words", StringComparison.Ordinal);
+                    win.DraftInputText = "";
+                    bool emptyCounterCleared = string.IsNullOrEmpty(win.DraftCounterText);
+
+                    // 2. DetailedReview shows Copy Concise & Use as Draft buttons, and UseResultAsDraft extracts CORRECTED
+                    win.SetMode(AppMode.DetailedReview);
+                    win.DraftInputText = "old draft";
+                    win.ResultOutputText = "CORRECTED:\nPolished customer answer.\n\nCONCISE:\nShort answer.\n\nCHANGES:\n- improved";
+                    bool conciseBtnVisible = win.IsCopyConciseVisible && win.IsUseAsDraftVisible;
+                    bool resultCounterOk = win.ResultCounterText.Contains("words", StringComparison.Ordinal) &&
+                                           char.IsDigit(win.ResultCounterText[0]);
+
+                    win.UseResultAsDraft();
+                    bool useAsDraftOk = win.DraftInputText == "Polished customer answer.";
+
+                    // 3. Quick Context Instruction Chips append without duplicating
+                    win.ContextInputText = "";
+                    win.AppendQuickContextInstruction("Make it shorter and more concise.");
+                    win.AppendQuickContextInstruction("Make it shorter and more concise."); // duplicate ignored
+                    win.AppendQuickContextInstruction("Write the final output in English.");
+                    bool quickChipsOk = win.ContextInputText == "Make it shorter and more concise.\nWrite the final output in English.";
+
+                    // 4. Pin Always-on-Top toggle
+                    win.SetAlwaysOnTop(true, saveSettings: true);
+                    bool pinOk = win.IsAlwaysOnTop && settings.Settings.AlwaysOnTop;
+                    win.SetAlwaysOnTop(false, saveSettings: true);
+
+                    // 5. Settings modal Cancel discards unsaved prompt tab edits
+                    string originalQuickPrompt = settings.Settings.GetPromptByKey(AppSettings.PromptKeyQuickFix);
+                    win.OpenSettingsModal(showServerTab: false);
+                    win.SwitchSettingsPromptTab(AppSettings.PromptKeyQuickFix);
+                    win.CurrentPromptEditorText = "UNSAVED TEMPORARY EDIT";
+                    win.SwitchSettingsPromptTab(AppSettings.PromptKeyRephrase);
+                    win.CancelSettingsModal();
+                    bool cancelDiscardedEdits = settings.Settings.GetPromptByKey(AppSettings.PromptKeyQuickFix) == originalQuickPrompt;
+
+                    bool allOk = draftCounterOk && emptyCounterCleared && conciseBtnVisible &&
+                                 resultCounterOk && useAsDraftOk && quickChipsOk && pinOk && cancelDiscardedEdits;
+
+                    if (allOk)
+                    {
+                        Console.WriteLine("✓ [PASS] UI Workflow Enhancements: Word counters, Copy Concise, Use as Draft, Quick Chips, Pin & Cancel staging verified.");
+                    }
+                    else
+                    {
+                        Console.WriteLine($"✗ [FAIL] UI Workflow mismatch: draftCnt={draftCounterOk}/{emptyCounterCleared}, conciseVis={conciseBtnVisible}, resCnt={resultCounterOk}, useDraft={useAsDraftOk}, chips={quickChipsOk}, pin={pinOk}, cancel={cancelDiscardedEdits}");
+                    }
+
+                    tcs2.SetResult(allOk);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"✗ [FAIL] UI Workflow Enhancements: {ex.Message}");
+                    tcs2.SetResult(false);
+                }
+                finally
+                {
+                    if (File.Exists(tempSettingsFile))
+                    {
+                        try { File.Delete(tempSettingsFile); } catch { }
+                    }
+                }
+            });
+            thread2.SetApartmentState(ApartmentState.STA);
+            thread2.Start();
+            if (await tcs2.Task) passed++; else failed++;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"✗ [FAIL] UI Workflow thread: {ex.Message}");
             failed++;
         }
 

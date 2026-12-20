@@ -581,6 +581,15 @@
 
             <!-- RIGHT UTILITY GROUP: Always measured first (Width="Auto"), never clipped -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Always-on-Top Pin Button -->
+                <Button x:Name="BtnPinTopmost" Click="BtnPinTopmost_Click"
+                        Width="30" Height="30" VerticalAlignment="Center"
+                        Style="{DynamicResource DarkPillButton}"
+                        Margin="0,0,6,0" Padding="0"
+                        ToolTip="Pin window Always on Top (Ctrl+T)">
+                    <TextBlock x:Name="TxtPinBadge" Text="📌" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.65"/>
+                </Button>
+
                 <!-- Theme Toggle Button (Auto / Light / Dark) -->
                 <Button x:Name="BtnThemeToggle" Click="BtnThemeToggle_Click"
                         Height="30" VerticalAlignment="Center"
@@ -605,7 +614,7 @@
                         Height="30" VerticalAlignment="Center"
                         Style="{DynamicResource DarkPillButton}"
                         Margin="0" Padding="8,0"
-                        ToolTip="Recent history (last 15 checks)">
+                        ToolTip="Recent history (last 20 checks)">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="🕒" FontSize="11" Margin="0,0,4,0" VerticalAlignment="Center"/>
                         <TextBlock x:Name="TxtHistoryCount" Text="0" FontSize="11" FontWeight="SemiBold"
@@ -817,12 +826,38 @@
                                        FontSize="11.5" TextWrapping="Wrap"
                                        Margin="4,2,4,0" IsHitTestVisible="False"/>
                         </Grid>
-                        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
-                            <Button Click="BtnContextPaste_Click" Style="{StaticResource DarkPillButton}"
-                                    Content="Paste" Padding="8,2" Margin="0,0,6,0"/>
-                            <Button Click="BtnContextClear_Click" Style="{StaticResource DarkPillButton}"
-                                    Content="Clear" Padding="8,2"/>
-                        </StackPanel>
+                        <Grid Grid.Row="1" Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Button Click="BtnQuickInstruction_Click" Tag="Make it shorter and more concise."
+                                        Style="{DynamicResource DarkPillButton}" Content="+ Shorter" FontSize="10.5" Padding="6,2" Margin="0,0,4,3"
+                                        ToolTip="Append instruction: Make it shorter and more concise"/>
+                                <Button Click="BtnQuickInstruction_Click" Tag="Break the explanation down clearly step by step."
+                                        Style="{DynamicResource DarkPillButton}" Content="+ Step-by-step" FontSize="10.5" Padding="6,2" Margin="0,0,4,3"
+                                        ToolTip="Append instruction: Break down step by step"/>
+                                <Button Click="BtnQuickInstruction_Click" Tag="Politely and empathetically decline the request while staying helpful."
+                                        Style="{DynamicResource DarkPillButton}" Content="+ Politely decline" FontSize="10.5" Padding="6,2" Margin="0,0,4,3"
+                                        ToolTip="Append instruction: Politely decline request"/>
+                                <Button Click="BtnQuickInstruction_Click" Tag="Format the key points as a clean bulleted list."
+                                        Style="{DynamicResource DarkPillButton}" Content="+ Bullets" FontSize="10.5" Padding="6,2" Margin="0,0,4,3"
+                                        ToolTip="Append instruction: Format as bulleted list"/>
+                                <Button Click="BtnQuickInstruction_Click" Tag="Write the final output in English."
+                                        Style="{DynamicResource DarkPillButton}" Content="+ → EN" FontSize="10.5" Padding="6,2" Margin="0,0,4,3"
+                                        ToolTip="Append instruction: Translate / write output in English"/>
+                                <Button Click="BtnQuickInstruction_Click" Tag="Write the final output in Ukrainian."
+                                        Style="{DynamicResource DarkPillButton}" Content="+ → UA" FontSize="10.5" Padding="6,2" Margin="0,0,0,3"
+                                        ToolTip="Append instruction: Translate / write output in Ukrainian"/>
+                            </WrapPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button Click="BtnContextPaste_Click" Style="{DynamicResource DarkPillButton}"
+                                        Content="Paste" Padding="8,2" Margin="0,0,6,0"/>
+                                <Button Click="BtnContextClear_Click" Style="{DynamicResource DarkPillButton}"
+                                        Content="Clear" Padding="8,2"/>
+                            </StackPanel>
+                        </Grid>
                     </Grid>
                 </Border>
             </Expander>
@@ -915,6 +950,7 @@
 
             <!-- Auto-copy Checkbox -->
             <CheckBox x:Name="ChkAutoCopy" Grid.Column="0" Content="Auto-copy" IsChecked="True"
+                      Click="ChkAutoCopy_Click"
                       Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12"
                       VerticalAlignment="Center" Margin="2,0,12,0"/>
 
@@ -965,6 +1001,11 @@
                                Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                     <TextBlock x:Name="TxtResultCount" Text="" FontSize="11"
                                Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,1,0,0"/>
+                    <Button x:Name="BtnUseAsDraft" Visibility="Collapsed" Click="BtnUseAsDraft_Click"
+                            Style="{DynamicResource DarkPillButton}" Padding="8,2" Margin="10,0,0,0"
+                            ToolTip="Move result into Draft input for iterative refinement (e.g. Brainstorm → Concise / Rephrase)">
+                        <TextBlock Text="↑ Use as Draft" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource AccentBrush}"/>
+                    </Button>
                 </StackPanel>
 
                 <!-- Live Tok/s Stats in Header -->
@@ -1033,15 +1074,24 @@
                 <ColumnDefinition Width="Auto"/> <!-- Quit Button -->
             </Grid.ColumnDefinitions>
 
-            <!-- Copy Result Pill Button (Windows Shortcut Ctrl+Shift+C) -->
-            <Button x:Name="BtnSmartCopy" Grid.Column="0" Click="BtnSmartCopy_Click"
-                    Style="{StaticResource DarkPillButton}" Padding="12,6"
-                    ToolTip="Copy result (or CORRECTED block in Detailed review) (Ctrl+Shift+C)">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Copy Result (Ctrl+Shift+C)" FontSize="12" FontWeight="Medium"
-                               Foreground="{DynamicResource TextPrimaryBrush}"/>
-                </StackPanel>
-            </Button>
+            <!-- Copy Result Pill Buttons (Smart Copy + Concise Copy in Detailed Review) -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BtnSmartCopy" Click="BtnSmartCopy_Click"
+                        Style="{DynamicResource DarkPillButton}" Padding="12,6"
+                        ToolTip="Copy result (or CORRECTED block in Detailed review) (Ctrl+Shift+C)">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Copy Result (Ctrl+Shift+C)" FontSize="12" FontWeight="Medium"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="BtnCopyConcise" Visibility="Collapsed" Click="BtnCopyConcise_Click"
+                        Style="{DynamicResource DarkPillButton}" Padding="10,6" Margin="6,0,0,0"
+                        ToolTip="Copy the shorter CONCISE version generated in Detailed review">
+                    <TextBlock Text="⚡ Copy Concise" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource AccentBrush}"/>
+                </Button>
+            </StackPanel>
 
             <!-- LM Studio-style System Telemetry: RAM & NPU stats -->
             <Border x:Name="BdSystemMetrics" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -1087,16 +1137,17 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <!-- Header -->
-                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="Recent History" FontSize="15" FontWeight="Bold"
                                        Foreground="{DynamicResource TextPrimaryBrush}"/>
-                            <TextBlock Text=" (last 15 checks)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                            <TextBlock x:Name="TxtHistorySubheader" Text=" (last 20 checks)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                        VerticalAlignment="Center" Margin="6,0,0,0"/>
                         </StackPanel>
                         <Button Click="BtnCloseHistory_Click" HorizontalAlignment="Right"
@@ -1105,13 +1156,30 @@
                         </Button>
                     </Grid>
 
+                    <!-- Search Filter Row -->
+                    <Grid Grid.Row="1" Margin="0,0,0,10">
+                        <TextBox x:Name="TxtHistorySearch" Style="{StaticResource DarkInputTextBox}"
+                                 Padding="10,5,28,5" FontFamily="Segoe UI Variable, Segoe UI"
+                                 TextChanged="TxtHistorySearch_TextChanged"/>
+                        <TextBlock x:Name="TxtHistorySearchWatermark"
+                                   Text="🔍 Search history by text, mode, tone, or model..."
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5"
+                                   VerticalAlignment="Center" Margin="11,0,30,0" IsHitTestVisible="False"/>
+                        <Button x:Name="BtnClearHistorySearch" Visibility="Collapsed"
+                                Click="BtnClearHistorySearch_Click" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Style="{StaticResource FlatButton}" Padding="6,2" Margin="0,0,4,0"
+                                ToolTip="Clear search filter">
+                            <TextBlock Text="✕" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </Button>
+                    </Grid>
+
                     <!-- History List -->
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
                         <StackPanel x:Name="ListHistoryItems"/>
                     </ScrollViewer>
 
                     <!-- History Actions -->
-                    <Grid Grid.Row="2" Margin="0,12,0,0">
+                    <Grid Grid.Row="3" Margin="0,12,0,0">
                         <Button Click="BtnClearHistory_Click" HorizontalAlignment="Left"
                                 Style="{StaticResource DarkPillButton}" Padding="10,5">
                             <TextBlock Text="Clear History" FontSize="11" Foreground="{DynamicResource RedBrush}"/>
@@ -1260,7 +1328,16 @@
                                 <TextBlock Text="Server Base URL (OpenAI API Compatible):" FontSize="12" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                                 <TextBox x:Name="TxtSettingsServerUrl" Style="{StaticResource DarkInputTextBox}"
+                                         TextChanged="TxtSettingsServerUrl_TextChanged"
                                          Margin="0,0,0,8"/>
+
+                                <!-- Non-Local Endpoint Privacy Warning -->
+                                <Border x:Name="BdExternalUrlWarning" Visibility="Collapsed"
+                                        Background="#2A1F0D" BorderBrush="{DynamicResource YellowBrush}"
+                                        BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,10">
+                                    <TextBlock Text="⚠ Non-local address detected: requests sent to this URL will leave your workstation over the network."
+                                               FontSize="11" Foreground="{DynamicResource YellowBrush}" TextWrapping="Wrap"/>
+                                </Border>
 
                                 <!-- Preset URL buttons -->
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
@@ -1304,6 +1381,11 @@
                                                Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
                                 </Grid>
 
+                                <!-- Privacy: Disk History Toggle -->
+                                <CheckBox x:Name="ChkSaveHistoryToDisk" IsChecked="True" Margin="0,0,0,14"
+                                          Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5"
+                                          Content="Save recent checks history to local disk (uncheck for RAM-only session history)"/>
+
                                 <!-- Informational guide -->
                                 <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderBrush}"
                                         BorderThickness="1" CornerRadius="8" Padding="12,10">
@@ -1326,7 +1408,7 @@
                             <RowDefinition Height="*"/>    <!-- Text Editor -->
                         </Grid.RowDefinitions>
 
-                        <!-- Mode Segmented Tabs -->
+                        <!-- Mode Segmented Tabs (All 6 Customizable Prompts) -->
                         <Border Grid.Row="0" Background="{DynamicResource BgSegmentTrackBrush}"
                                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                                 CornerRadius="8" Padding="1" Height="34" Margin="0,0,0,12">
@@ -1336,19 +1418,27 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
 
                                 <Button x:Name="BtnPromptTabQuickFix" Grid.Column="0" Click="BtnPromptTab_Click" Tag="QuickFix"
-                                        Style="{StaticResource SegmentTabButton}" Content="Quick fix" FontSize="12"/>
+                                        Style="{StaticResource SegmentTabButton}" Content="Quick fix" FontSize="11.5"/>
 
                                 <Button x:Name="BtnPromptTabBrainstorm" Grid.Column="1" Click="BtnPromptTab_Click" Tag="Brainstorm"
-                                        Style="{StaticResource SegmentTabButton}" Content="Brainstorm" FontSize="12"/>
+                                        Style="{StaticResource SegmentTabButton}" Content="Brainstorm" FontSize="11.5"/>
 
                                 <Button x:Name="BtnPromptTabDetailed" Grid.Column="2" Click="BtnPromptTab_Click" Tag="DetailedReview"
-                                        Style="{StaticResource SegmentTabButton}" Content="Detailed review" FontSize="12"/>
+                                        Style="{StaticResource SegmentTabButton}" Content="Detailed" FontSize="11.5"/>
 
                                 <Button x:Name="BtnPromptTabSummarize" Grid.Column="3" Click="BtnPromptTab_Click" Tag="Summarize"
-                                        Style="{StaticResource SegmentTabButton}" Content="Summarize" FontSize="12"/>
+                                        Style="{StaticResource SegmentTabButton}" Content="Summarize" FontSize="11.5"/>
+
+                                <Button x:Name="BtnPromptTabRephrase" Grid.Column="4" Click="BtnPromptTab_Click" Tag="Rephrase"
+                                        Style="{StaticResource SegmentTabButton}" Content="Rephrase" FontSize="11.5"/>
+
+                                <Button x:Name="BtnPromptTabInternal" Grid.Column="5" Click="BtnPromptTab_Click" Tag="Internal"
+                                        Style="{StaticResource SegmentTabButton}" Content="Internal" FontSize="11.5"/>
                             </Grid>
                         </Border>
 

@@ -8,51 +8,54 @@
 
 - **Універсальний AI-провайдер**:
   - **⚡ FastFlowLM (NPU)**: робота безпосередньо з AMD Ryzen AI NPU на ноутбуці (порт `52625`), нульове навантаження на GPU, економія заряду батареї.
-  - **🎮 LM Studio (GPU)**: підключення до локального сервера LM Studio на стаціонарному ПК (порт `1234`), повна підтримка моделей DeepSeek, Qwen, Llama.
-  - **🌐 Custom Server**: можливість підключення до Ollama (`:11434`) або будь-якого OpenAI-сумісного сервера.
-- **Швидке перемикання**: перемикання між NPU та GPU в 1 клік прямо з заголовка вікна (`[⚡ NPU ▾]` / `[🎮 LM Studio ▾]`).
-- **OLED Dark Theme**: глибока чорна тема з нативними атрибутами Windows 11 DWM (Immersive Dark Mode, заокруглені кути).
-- **Жива системна телеметрія**: моніторинг фізичної оперативної пам'яті (RAM) та апаратного завантаження (NPU compute engine або GPU 3D/Compute).
-- **Smart Copy**: розумне копіювання (для *Detailed review* автоматично копіює лише виправлений блок `CORRECTED`, відсікаючи службові коментарі).
-- **Інтерактивний Diff View**: підсвічування видалених (червоний) та доданих (зелений) слів.
-- **Глобальний шорткат**: `Alt+Shift+G` для швидкої обробки виділеного тексту.
-- **Ізоляція буферів**: окремий буфер для вкладки `Summarize` від робочого чернеткового тексту `Quick fix` / `Detailed review`.
-- **Редактор системних промптів**: налаштування промптів для кожного режиму з можливістю повернення до заводських налаштувань.
+  - **🎮 LM Studio (GPU)**: підключення до локального сервера LM Studio на стаціонарному ПК (порт `1234`), підтримка DeepSeek, Qwen, Llama, Gemma 4.
+  - **🌐 Custom Server**: можливість підключення до Ollama (`:11434`) або будь-якого OpenAI-сумісного локального сервера (із попередженням приватності при введенні не-локальної адреси).
+- **4 спеціалізовані режими (`Ctrl+1..4`)**:
+  - `Quick fix` — швидке виправлення граматики та тону.
+  - `💡 Brainstorm` — перетворення чернеткових думок своїми словами у структуроване покрокове пояснення для клієнта чи колег.
+  - `Detailed review` — блоки `CORRECTED`, `CONCISE` (з окремою кнопкою `⚡ Copy Concise`), `CHANGES` та `NOTES`.
+  - `Summarize` — стисле резюме довгих звернень клієнтів за 5 секунд.
+- **7 пресетів тону та аудиторії**: `✨ Standard`, `🤝 Friendly`, `⚡️ Concise`, `🛡️ De-escalate`, `👔 Formal`, `🔄 Rephrase` (свіже перефразування для повторних відповідей) та `💬 Internal` (нотатки та повідомлення для колег).
+- **Ітеративне доопрацювання та швидкі інструкції**:
+  - Кнопка `↑ Use as Draft` переносить результат назад у чернетку в 1 клік.
+  - Розширене поле `Ticket context / Client message / Instructions` зі швидкими чіпсами інструкцій (`+ Shorter`, `+ Step-by-step`, `+ Politely decline`, `+ Bullets`, `+ → EN`, `+ → UA`).
+- **Теми оформлення та закріплення вікна**:
+  - Підтримка **Light**, **OLED Dark** та **Auto (System)** тем із синхронізацією Windows 11 DWM.
+  - Кнопка **`📌 Pin Always on Top`** (`Ctrl+T`) та автоматичне запам'ятовування розміру й позиції вікна.
+- **Надійний глобальний шорткат `Alt+Shift+G`**: безпечно відпускає модифікатори перед симуляцією `Ctrl+C` та перевіряє `GetClipboardSequenceNumber()`, щоб ніколи не перезаписувати чернетку застарілим буфером обміну.
+- **Пошук в історії та RAM-only режим приватності**: зберігає до 20 перевірок із пошуком, бейджами тону, видаленням окремих карток (`✕`) та опцією зберігати історію виключно в оперативній пам'яті сесії без запису на диск.
 
 ---
 
-## Структура проекту
+## Структура проєкту
 
 ```text
 windows/
-├── App.xaml / App.xaml.cs         # Точка входу WPF та ініціалізація трею
-├── MainWindow.xaml / .xaml.cs    # Головне вікно, UI-контроли, стрімінг, налаштування
-├── WritingTools.csproj            # Проект .NET 8 (WPF + WinForms для NotifyIcon)
-├── Models/                        # Моделі даних (AppSettings, FlmModel, HistoryItem тощо)
+├── App.xaml / App.xaml.cs         # Точка входу WPF, активація екземпляра та системний трей
+├── MainWindow.xaml / .xaml.cs     # Головне вікно, теми, UI-контроли, стрімінг, налаштування
+├── WritingTools.csproj            # Проєкт .NET 8 (WPF + WinForms для NotifyIcon)
+├── installer/                     # Графічний інсталятор LocalWritingTools-Setup.exe та деінсталятор
+├── Models/                        # Моделі даних (AppSettings, Enums, FlmModel, HistoryItem)
 ├── Services/                      # Бізнес-логіка (API, Diff, Hotkey, Metrics, SmartCopy)
-└── tests/                         # Набір автоматизованих верифікаційних тестів (19 тестів)
+└── tests/                         # Автоматизований набір верифікаційних тестів (26 тестів)
 ```
 
 ---
 
 ## Збірка та запуск
 
-### Вимоги
-- Windows 10 (версія 19041+) або Windows 11
-- .NET 8.0 SDK
-
-### Швидкий запуск
+### Швидкий запуск із коду (.NET 8 SDK)
 ```powershell
 dotnet run
 ```
 
-### Запуск верифікаційних тестів
+### Запуск автоматичних тестів
 ```powershell
-dotnet run --project tests/WritingTools.Tests.csproj
+dotnet run --project tests/WritingTools.Tests.csproj -c Release -r win-x64 --self-contained false
 ```
 
-### Створення автономного EXE (без потреби встановлювати .NET)
+### Збірка графічного інсталятора (`LocalWritingTools-Setup.exe`)
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish-standalone
+powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1
 ```
-Готовий файл з'явиться у папці `publish-standalone/WritingTools.exe`.
+Готовий автономний інсталятор створюється у `installer\output\LocalWritingTools-Setup.exe`.

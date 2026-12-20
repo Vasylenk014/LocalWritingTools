@@ -108,7 +108,7 @@ if ($UploadRelease) {
         "User-Agent"    = "LocalWritingTools-ReleaseUploader"
     }
 
-    $tagName = "v2.1.0"
+    $tagName = "v2.2.0"
     $repoApi = "https://api.github.com/repos/Vasylenk014/LocalWritingTools"
     $release = $null
     try {

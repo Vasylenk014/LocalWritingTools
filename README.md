@@ -30,28 +30,27 @@ Customer support teams handle sensitive customer information, ticket threads, or
 
 ## ✨ Features
 
-- ⚡️ **Global Hotkey Workflow:** Select any text anywhere (support portals, email, browser), press `⌥⌘G` (macOS) or `Alt+Shift+G` (Windows), and the app automatically grabs your clipboard, generates an improved response, and copies it back to your clipboard (`Auto-copy`).
-- 🛠️ **4 Purpose-Built Support Modes:**
+- ⚡️ **Global Hotkey Workflow:** Select any text anywhere (support portals, email, browser), press `⌥⌘G` (macOS) or `Alt+Shift+G` (Windows), and the app safely copies your selection (releasing held modifier keys and verifying clipboard sequence updates so stale clipboard contents are never accidentally sent), generates an improved response, and copies it back (`Auto-copy`).
+- 🛠️ **4 Purpose-Built Support Modes (`Ctrl+1..4`):**
   - **Quick Fix:** Grammatical correction, clarity, and tone improvements while strictly preserving original meaning, length, facts, and dynamic placeholders (`{{customer.first_name}}`, `{{ticket_id}}`).
   - **💡 Brainstorm:** Write rough, unpolished thoughts or shorthand notes in your own words — AI breaks them down logically step by step into a structured, clear explanation.
-  - **Detailed Review:** Structured feedback broken down into: `CORRECTED`, `CONCISE`, `CHANGES` (with grammar/style rationale), and `NOTES`.
-  - **Summarize:** Extracts core issues, key details, and the customer's goal from lengthy, AI-generated customer messages in 5 seconds (with buffer isolation from reply drafts).
+  - **Detailed Review:** Structured feedback broken down into: `CORRECTED`, `CONCISE` (with dedicated `⚡ Copy Concise` button), `CHANGES` (with grammar/style rationale), and `NOTES`.
+  - **Summarize:** Extracts core issues, key details, and the customer's goal from lengthy, AI-generated customer messages in 5 seconds (with strict buffer isolation per tab).
+- 🔁 **Iterative Refinement (`↑ Use as Draft`):** Move any generated output back into the Draft input in 1 click to further shorten, rephrase, or adjust tone.
 - 🔀 **Universal Multi-Provider Architecture (Windows):**
   - **⚡ FastFlowLM (NPU):** AMD Ryzen AI NPU on laptop (port `52625`), zero GPU load, highly battery efficient.
-  - **🎮 LM Studio (GPU):** Desktop PC with GPU server on port `1234` (supports DeepSeek, Qwen, Llama).
-  - **🌐 Custom / Ollama:** Standard OpenAI-compatible server endpoint support.
-  - **1-Click Switching:** Instant provider switcher pill button in header (`[⚡ NPU ▾]` / `[🎮 LM Studio ▾]`).
-- 💬 **Ticket Context / Thread History:** An optional collapsible context section (`Ticket context`). Pass previous messages or the client's inquiry inside `<context>...</context>` so the model tailors its tone and answers specific questions while rewriting **only** your draft.
-- 🎭 **Tone Presets (Quick Fix):** Instant tone modifiers: `✨ Standard`, `🤝 Friendly`, `⚡️ Concise`, `🛡️ De-escalate`, and `👔 Formal`.
+  - **🎮 LM Studio (GPU):** Desktop PC with GPU server on port `1234` (supports DeepSeek, Qwen, Llama, Gemma 4).
+  - **🌐 Custom / Ollama:** Standard OpenAI-compatible server endpoint support (with built-in privacy alert if a non-local URL is entered).
+  - **1-Click Switching & Pinning:** Instant provider switcher pill (`[⚡ NPU ▾]` / `[🎮 LM Studio ▾]`), **Light / Dark / System Auto** themes, and **`📌 Pin Always on Top`** (`Ctrl+T`).
+- 💬 **Ticket Context & Custom Instructions:** Collapsible context box with visual active badge, live word counter, and 1-click **Quick Instruction Chips** (`+ Shorter`, `+ Step-by-step`, `+ Politely decline`, `+ Bullets`, `+ → EN`, `+ → UA`).
+- 🎭 **Tone & Audience Presets:** Instant modifiers: `✨ Standard`, `🤝 Friendly`, `⚡️ Concise`, `🛡️ De-escalate`, `👔 Formal`, `🔄 Rephrase` (fresh wording for follow-up replies), and `💬 Internal` (direct teammate-to-teammate notes without customer-facing pleasantries).
 - 🪄 **Zero-Latency Offline Transformations (No AI):** Instant deterministic text formatting (0 ms, zero GPU load):
   - **Case:** Make Upper Case, Make Lower Case, Capitalize Words, Sentence Case.
   - **Formatting:** Clean Extra Spaces (removes double spaces & collapses empty lines), Straighten Quotes (`«»“”` → `""`), Remove Line Breaks (unwraps paragraphs).
-- 📊 **Word-Level Visual Diff:** Real-time LCS diff algorithm highlights modifications inline (green for additions, strikethrough red for removals).
-- 📈 **Live Hardware Telemetry (Windows):** Real-time monitoring of RAM usage and compute load:
-  - Dynamically shows **NPU:** load when running on laptop Ryzen AI.
-  - Dynamically shows **GPU:** load when running on desktop LM Studio.
-- 🕒 **Recent Checks History:** Keeps your last 15 checks locally in secure app storage with quick `Restore` and `Copy` buttons.
-- 🧪 **Automated Verification:** Comprehensive automated test suite with 21 built-in verification tests.
+- 📊 **Word-Level Visual Diff:** Memory-bounded LCS diff algorithm with prefix/suffix trimming highlights modifications inline (green for additions, strikethrough red for removals).
+- 📈 **Live Hardware Telemetry (Windows):** Real-time monitoring of RAM usage and compute load (`NPU:` or `GPU:`), automatically paused (`0%` CPU) when minimized to the System Tray.
+- 🕒 **Searchable History & RAM-Only Privacy Option:** Keeps up to 20 recent checks with instant search filtering, tone badges, `Restore` / `Copy` / individual `✕` delete, plus a **RAM-only session mode** that writes zero history to disk.
+- 🧪 **Automated Verification:** Comprehensive automated test suite with 26 built-in verification tests.
 
 ---
 
@@ -64,10 +63,11 @@ LocalWritingTools/
 │   ├── build.sh               # Standalone zero-dependency build script
 │   ├── AppIcon.icns           # Multi-resolution macOS icon
 │   └── Package.swift          # SPM package configuration
-├── windows/                   # Native Windows app (C# .NET 8 WPF, OLED dark theme)
+├── windows/                   # Native Windows app (C# .NET 8 WPF, Light/Dark/Auto themes)
+│   ├── installer/             # Standalone GUI Windows Setup & Uninstaller builder
 │   ├── Models/                # Data models (AppSettings, FlmModel, HistoryItem)
 │   ├── Services/              # Backend services (API, Diff, Telemetry, Hotkey, SmartCopy)
-│   ├── tests/                 # Automated test suite (21 passing tests)
+│   ├── tests/                 # Automated test suite (26 passing tests)
 │   ├── MainWindow.xaml/.cs    # Main UI window, streaming, provider controls
 │   └── WritingTools.csproj    # .NET 8 project file
 ├── shared/                    # Standardized system prompts & assets
@@ -110,12 +110,12 @@ dotnet run
 dotnet run --project tests/WritingTools.Tests.csproj
 ```
 
-#### Method 2: Build standalone portable EXE (No .NET installation required)
+#### Method 2: Build Windows Setup Installer (`LocalWritingTools-Setup.exe`)
 ```powershell
-cd LocalWritingTools\windows
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish-standalone
+cd LocalWritingTools\windows\installer
+powershell -ExecutionPolicy Bypass -File .\build-installer.ps1
 ```
-Double-click `publish-standalone\WritingTools.exe` to run anywhere.
+Generates `windows\installer\output\LocalWritingTools-Setup.exe` (self-contained graphical installer with `.NET 8` bundled, Desktop/Start Menu shortcuts, and full `Installed Apps` uninstaller).
 
 ---
 

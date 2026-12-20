@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using WritingTools.Models;
@@ -22,8 +23,22 @@ public class SettingsService
 
     public AppSettings Settings { get; private set; } = new();
 
-    public SettingsService()
+    private readonly string _settingsFilePath;
+    private readonly string _configDirPath;
+
+    public SettingsService(string? customSettingsFilePath = null)
     {
+        if (!string.IsNullOrWhiteSpace(customSettingsFilePath))
+        {
+            _settingsFilePath = customSettingsFilePath;
+            _configDirPath = Path.GetDirectoryName(customSettingsFilePath) ?? ConfigDir;
+        }
+        else
+        {
+            _settingsFilePath = SettingsFile;
+            _configDirPath = ConfigDir;
+        }
+
         Load();
     }
 
@@ -31,13 +46,17 @@ public class SettingsService
     {
         try
         {
-            if (File.Exists(SettingsFile))
+            if (File.Exists(_settingsFilePath))
             {
-                var json = File.ReadAllText(SettingsFile);
+                var json = File.ReadAllText(_settingsFilePath);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                 if (loaded != null)
                 {
                     Settings = loaded;
+                    if (!Settings.SaveHistoryToDisk && Settings.RecentHistory.Count > 0)
+                    {
+                        Settings.RecentHistory.Clear();
+                    }
                     return;
                 }
             }
@@ -54,15 +73,35 @@ public class SettingsService
     {
         try
         {
-            if (!Directory.Exists(ConfigDir))
+            if (!Directory.Exists(_configDirPath))
             {
-                Directory.CreateDirectory(ConfigDir);
+                Directory.CreateDirectory(_configDirPath);
             }
 
-            var json = JsonSerializer.Serialize(Settings, JsonOptions);
-            var tempFile = Path.Combine(ConfigDir, "settings.json.tmp");
+            List<HistoryItem>? sessionHistoryBackup = null;
+            if (!Settings.SaveHistoryToDisk && Settings.RecentHistory.Count > 0)
+            {
+                // Keep history strictly in volatile RAM for the current session; write zero history items to disk
+                sessionHistoryBackup = new List<HistoryItem>(Settings.RecentHistory);
+                Settings.RecentHistory = new List<HistoryItem>();
+            }
+
+            string json;
+            try
+            {
+                json = JsonSerializer.Serialize(Settings, JsonOptions);
+            }
+            finally
+            {
+                if (sessionHistoryBackup != null)
+                {
+                    Settings.RecentHistory = sessionHistoryBackup;
+                }
+            }
+
+            var tempFile = _settingsFilePath + ".tmp";
             File.WriteAllText(tempFile, json);
-            File.Move(tempFile, SettingsFile, overwrite: true);
+            File.Move(tempFile, _settingsFilePath, overwrite: true);
         }
         catch (Exception ex)
         {
@@ -73,11 +112,22 @@ public class SettingsService
     public void AddHistory(HistoryItem item)
     {
         Settings.RecentHistory.Insert(0, item);
-        while (Settings.RecentHistory.Count > 15)
+        while (Settings.RecentHistory.Count > 20)
         {
             Settings.RecentHistory.RemoveAt(Settings.RecentHistory.Count - 1);
         }
         Save();
+    }
+
+    public bool RemoveHistoryItem(string id)
+    {
+        int removed = Settings.RecentHistory.RemoveAll(h => h.Id == id);
+        if (removed > 0)
+        {
+            Save();
+            return true;
+        }
+        return false;
     }
 
     public void ClearHistory()

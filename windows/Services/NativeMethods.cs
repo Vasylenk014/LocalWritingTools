@@ -40,9 +40,15 @@ public static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
-    // SendInput for simulating Ctrl+C / Ctrl+V
+    // SendInput & Keyboard / Clipboard state
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetClipboardSequenceNumber();
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
@@ -98,31 +104,55 @@ public static class NativeMethods
     public const uint INPUT_KEYBOARD = 1;
     public const uint KEYEVENTF_KEYUP = 0x0002;
 
+    public const ushort VK_SHIFT = 0x10;
     public const ushort VK_CONTROL = 0x11;
+    public const ushort VK_MENU = 0x12; // Alt
+    public const ushort VK_LSHIFT = 0xA0;
+    public const ushort VK_RSHIFT = 0xA1;
+    public const ushort VK_LCONTROL = 0xA2;
+    public const ushort VK_RCONTROL = 0xA3;
+    public const ushort VK_LMENU = 0xA4;
+    public const ushort VK_RMENU = 0xA5;
     public const ushort VK_C = 0x43;
     public const ushort VK_V = 0x56;
 
+    public static bool AreAltOrShiftDown()
+    {
+        return (GetAsyncKeyState(VK_MENU) & 0x8000) != 0 ||
+               (GetAsyncKeyState(VK_LMENU) & 0x8000) != 0 ||
+               (GetAsyncKeyState(VK_RMENU) & 0x8000) != 0 ||
+               (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0 ||
+               (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0 ||
+               (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0;
+    }
+
+    private static INPUT KeyEvent(ushort vk, bool keyUp)
+    {
+        var input = new INPUT { type = INPUT_KEYBOARD };
+        input.u.ki.wVk = vk;
+        if (keyUp)
+        {
+            input.u.ki.dwFlags = KEYEVENTF_KEYUP;
+        }
+        return input;
+    }
+
     public static void SimulateCopy()
     {
-        INPUT[] inputs = new INPUT[4];
-
-        // Ctrl down
-        inputs[0].type = INPUT_KEYBOARD;
-        inputs[0].u.ki.wVk = VK_CONTROL;
-
-        // C down
-        inputs[1].type = INPUT_KEYBOARD;
-        inputs[1].u.ki.wVk = VK_C;
-
-        // C up
-        inputs[2].type = INPUT_KEYBOARD;
-        inputs[2].u.ki.wVk = VK_C;
-        inputs[2].u.ki.dwFlags = KEYEVENTF_KEYUP;
-
-        // Ctrl up
-        inputs[3].type = INPUT_KEYBOARD;
-        inputs[3].u.ki.wVk = VK_CONTROL;
-        inputs[3].u.ki.dwFlags = KEYEVENTF_KEYUP;
+        // Explicitly release Alt and Shift modifiers first so Ctrl+C never becomes Ctrl+Shift+C (DevTools) or Ctrl+Alt+Shift+C
+        INPUT[] inputs = new INPUT[]
+        {
+            KeyEvent(VK_MENU, keyUp: true),
+            KeyEvent(VK_LMENU, keyUp: true),
+            KeyEvent(VK_RMENU, keyUp: true),
+            KeyEvent(VK_SHIFT, keyUp: true),
+            KeyEvent(VK_LSHIFT, keyUp: true),
+            KeyEvent(VK_RSHIFT, keyUp: true),
+            KeyEvent(VK_CONTROL, keyUp: false),
+            KeyEvent(VK_C, keyUp: false),
+            KeyEvent(VK_C, keyUp: true),
+            KeyEvent(VK_CONTROL, keyUp: true)
+        };
 
         SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
     }

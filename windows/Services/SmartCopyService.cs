@@ -6,8 +6,15 @@ namespace WritingTools.Services;
 
 public static class SmartCopyService
 {
+    // Matches CORRECTED:, **CORRECTED:**, **CORRECTED**:, ### CORRECTED:, etc.
     private static readonly Regex CorrectedSectionRegex = new(
-        @"(?:^|\n)\s*CORRECTED:\s*(.*?)(?=\n\s*(?:CONCISE:|CHANGES:|NOTES:)|$)",
+        @"(?:^|\n)\s*(?:#{1,4}\s*)?\*{0,2}CORRECTED\*{0,2}\s*:\*{0,2}\s*(.*?)(?=\n\s*(?:#{1,4}\s*)?\*{0,2}(?:CONCISE|CHANGES|NOTES)\*{0,2}\s*:|$)",
+        RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.Compiled
+    );
+
+    // Matches CONCISE:, **CONCISE:**, ### CONCISE:, etc.
+    private static readonly Regex ConciseSectionRegex = new(
+        @"(?:^|\n)\s*(?:#{1,4}\s*)?\*{0,2}CONCISE\*{0,2}\s*:\*{0,2}\s*(.*?)(?=\n\s*(?:#{1,4}\s*)?\*{0,2}(?:CHANGES|NOTES|CORRECTED)\*{0,2}\s*:|$)",
         RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.Compiled
     );
 
@@ -31,20 +38,20 @@ public static class SmartCopyService
         RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.Compiled
     );
 
-    private static readonly Regex DraftTagRegex = new(
-        @"</?draft>",
+    private static readonly Regex WrapperTagRegex = new(
+        @"</?(?:draft|context)>",
         RegexOptions.IgnoreCase | RegexOptions.Compiled
     );
 
-    public static string GetSmartCopyText(string rawResult, AppMode mode)
+    public static string GetSmartCopyText(string rawResult, AppMode mode, string? originalDraft = null)
     {
         if (string.IsNullOrWhiteSpace(rawResult)) return string.Empty;
 
-        var cleaned = CleanArtifacts(rawResult);
+        var cleaned = CleanArtifacts(rawResult, originalDraft);
 
         if (mode == AppMode.DetailedReview)
         {
-            var extracted = ExtractCorrectedSection(cleaned);
+            var extracted = ExtractCorrectedSection(cleaned, originalDraft);
             if (!string.IsNullOrWhiteSpace(extracted))
             {
                 return extracted;
@@ -54,7 +61,7 @@ public static class SmartCopyService
         return cleaned;
     }
 
-    public static string ExtractCorrectedSection(string text)
+    public static string ExtractCorrectedSection(string text, string? originalDraft = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return string.Empty;
 
@@ -62,13 +69,34 @@ public static class SmartCopyService
         if (match.Success)
         {
             var extracted = match.Groups[1].Value.Trim();
-            return CleanArtifacts(extracted);
+            return CleanArtifacts(extracted, originalDraft);
         }
 
         return text.Trim();
     }
 
-    public static string CleanArtifacts(string text)
+    public static bool HasConciseSection(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var match = ConciseSectionRegex.Match(text);
+        return match.Success && !string.IsNullOrWhiteSpace(match.Groups[1].Value);
+    }
+
+    public static string ExtractConciseSection(string text, string? originalDraft = null)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+
+        var match = ConciseSectionRegex.Match(text);
+        if (match.Success)
+        {
+            var extracted = match.Groups[1].Value.Trim();
+            return CleanArtifacts(extracted, originalDraft);
+        }
+
+        return string.Empty;
+    }
+
+    public static string CleanArtifacts(string text, string? originalDraft = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return string.Empty;
 
@@ -80,8 +108,8 @@ public static class SmartCopyService
         result = ReasoningBlockRegex.Replace(result, "");
         result = UnclosedReasoningRegex.Replace(result, "");
 
-        // Remove <draft> and </draft> tags
-        result = DraftTagRegex.Replace(result, "");
+        // Remove <draft>, </draft>, <context>, </context> wrapper tags
+        result = WrapperTagRegex.Replace(result, "");
 
         // Remove markdown code fences if wrapping the entire output
         var trimmed = result.Trim();
@@ -95,14 +123,58 @@ public static class SmartCopyService
             }
         }
 
-        // Trim leading/trailing quotes if the model wrapped the entire output in quotation marks
+        // Safely unwrap outer quotation marks ONLY if:
+        // 1. The original draft did not itself start with that quote character, AND
+        // 2. The closing quote does not appear mid-string (preventing breakage on '"Refund" status changed to "Paid"')
         trimmed = result.Trim();
-        if ((trimmed.StartsWith("\"", StringComparison.Ordinal) && trimmed.EndsWith("\"", StringComparison.Ordinal) && trimmed.Length > 2) ||
-            (trimmed.StartsWith("“", StringComparison.Ordinal) && trimmed.EndsWith("”", StringComparison.Ordinal) && trimmed.Length > 2))
+        if (trimmed.Length > 2)
         {
-            result = trimmed.Substring(1, trimmed.Length - 2);
+            var trimmedDraft = originalDraft?.TrimStart() ?? string.Empty;
+            if (TryUnwrapOuterQuotes(trimmed, '"', '"', trimmedDraft, out var unwrapped) ||
+                TryUnwrapOuterQuotes(trimmed, '“', '”', trimmedDraft, out unwrapped) ||
+                TryUnwrapOuterQuotes(trimmed, '«', '»', trimmedDraft, out unwrapped))
+            {
+                result = unwrapped;
+            }
         }
 
         return result.Trim();
+    }
+
+    private static bool TryUnwrapOuterQuotes(string text, char openQuote, char closeQuote, string trimmedDraft, out string unwrapped)
+    {
+        unwrapped = text;
+        if (text[0] != openQuote || text[^1] != closeQuote)
+            return false;
+
+        // If user's original draft intentionally started with this quote, keep it
+        if (trimmedDraft.Length > 0 && trimmedDraft[0] == openQuote)
+            return false;
+
+        var inner = text.Substring(1, text.Length - 2);
+
+        // If the closing quote (or straight quote) appears inside inner text, these are separate quoted terms, NOT a single wrapper
+        if (openQuote == closeQuote)
+        {
+            if (inner.IndexOf(closeQuote) >= 0)
+                return false;
+        }
+        else
+        {
+            int depth = 1;
+            for (int i = 0; i < inner.Length; i++)
+            {
+                if (inner[i] == openQuote) depth++;
+                else if (inner[i] == closeQuote)
+                {
+                    depth--;
+                    if (depth == 0)
+                        return false; // Closed before the end of the string!
+                }
+            }
+        }
+
+        unwrapped = inner;
+        return true;
     }
 }

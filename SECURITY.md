@@ -56,6 +56,7 @@ This document outlines the security architecture, data handling practices, and c
   - Port `11434`: Custom local OpenAI-compatible endpoints (e.g. Ollama)
 - **Zero Outbound Calls:** The application makes **zero** outbound HTTP/HTTPS requests to the public internet during normal operation.
 - **No Analytics / Telemetry:** The codebase contains no tracking SDKs (no Google Analytics, Sentry, Mixpanel, Datadog, etc.).
+- **Non-Local URL Guard:** If a user manually enters a non-loopback address in `Custom Server URL`, the Settings UI immediately displays an explicit network-perimeter warning before saving.
 
 ### 2. Ephemeral Data & Stateless Inference
 - **Stateless Execution:** All requests sent to local inference servers include `"store": false` to prevent local model engines from caching conversations in persistent chat databases.
@@ -65,11 +66,11 @@ This document outlines the security architecture, data handling practices, and c
 - **Settings & Preferences:** Stored locally in the user's protected profile:
   - **Windows:** `%APPDATA%\WritingTools\settings.json`
   - **macOS:** App sandboxed `UserDefaults`
-- **Recent History:** Retains up to 15 recent checks locally in `settings.json` exclusively for the user's convenience (`Restore` / `Copy`). This history can be cleared at any time via the UI.
+- **Recent History & RAM-Only Mode:** Retains up to 20 recent checks locally in `settings.json` for convenience (`Restore` / `Copy` / single-item delete), with an optional **RAM-Only Session Mode** (`Save recent checks history to local disk = Off`) that purges saved history and keeps checks strictly in volatile memory until the app exits.
 - **Diagnostic Logging:** System logs (`%TEMP%\WritingTools_log.txt`) record only application lifecycle events (process start, exit code, mutex initialization). **Draft texts, customer names, emails, and prompt contents are never written to log files.**
 
 ### 4. Clipboard Security
-- **Explicit Trigger Only:** The clipboard is read exclusively when the user explicitly triggers the global hotkey (`Alt+Shift+G` or `⌥⌘G`) or clicks "Paste".
+- **Sequence-Verified Explicit Trigger:** The clipboard is read exclusively when the user clicks "Paste" or triggers the global hotkey (`Alt+Shift+G` / `⌥⌘G`) AND the OS clipboard sequence counter (`GetClipboardSequenceNumber`) confirms new selected text was copied — preventing accidental ingestion of stale clipboard data.
 - **No Background Polling:** The app does not run background clipboard sniffers, listeners, or clipboard history grabbers.
 
 ---

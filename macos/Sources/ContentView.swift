@@ -61,13 +61,11 @@ struct ContentView: View {
             modelRow
             thinkingRow
             modeRow
-            if vm.mode == .quick {
+            if vm.mode != .summarize {
                 toneRow
             }
             promptSection
-            if vm.mode != .summarize {
-                contextSection
-            }
+            contextSection
             inputSection
             actionRow
             resultSection
@@ -312,7 +310,12 @@ struct ContentView: View {
     }
 
     private var actionButtonTitle: String {
-        vm.mode == .summarize ? "Summarize  ⌘↩" : "Improve  ⌘↩"
+        switch vm.mode {
+        case .summarize: return "Summarize  ⌘↩"
+        case .brainstorm: return "Structure  ⌘↩"
+        case .detailed: return "Review  ⌘↩"
+        case .quick: return "Improve  ⌘↩"
+        }
     }
 
     private var resultSection: some View {
@@ -321,6 +324,10 @@ struct ContentView: View {
                 Text(vm.resultMode == .summarize ? "Summary" : "Result")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if !vm.outputText.isEmpty && !vm.isProcessing {
+                    Button("↑ Use as Draft") { vm.useResultAsDraft() }
+                        .controlSize(.mini)
+                }
                 Spacer()
                 if let status = vm.statusText {
                     Text(status).font(.caption2).foregroundStyle(.secondary)
@@ -503,6 +510,9 @@ struct ContentView: View {
             Button(copyTitle) { vm.copyResult() }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(vm.outputText.isEmpty || vm.showHistory)
+            if vm.conciseTextToCopy != nil && !vm.showHistory {
+                Button("⚡ Copy concise") { vm.copyConciseResult() }
+            }
             Spacer()
             Button("Quit") { NSApp.terminate(nil) }
         }
@@ -513,7 +523,7 @@ struct ContentView: View {
         switch vm.resultMode {
         case .detailed: return "Copy corrected  ⇧⌘C"
         case .summarize: return "Copy summary  ⇧⌘C"
-        case .quick: return "Copy Result  ⇧⌘C"
+        case .brainstorm, .quick: return "Copy Result  ⇧⌘C"
         }
     }
 

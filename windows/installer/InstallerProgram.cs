@@ -34,7 +34,7 @@ namespace WritingTools.Setup
         public const string AppName = "Local Writing Tools";
         public const string AppExeName = "WritingTools.exe";
         public const string UninstallExeName = "Uninstall.exe";
-        public const string AppVersion = "2.1.0";
+        public const string AppVersion = "2.2.0";
         public const string Publisher = "Local Writing Tools (100% Local AI)";
         public const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LocalWritingTools";
         public const string RunRegKey = @"Software\Microsoft\Windows\CurrentVersion\Run";

@@ -7,13 +7,14 @@ using System.Windows.Forms;
 using WritingTools.Models;
 using WritingTools.Services;
 using Application = System.Windows.Application;
-using MessageBox = System.Windows.MessageBox;
 
 namespace WritingTools;
 
 public partial class App : Application
 {
     private static readonly string LogFile = Path.Combine(Path.GetTempPath(), "WritingTools_log.txt");
+    private const string SingleInstanceMutexName = "WritingTools_RyzenAI_FastFlowLM_SingleInstance";
+    private const string ActivateInstanceEventName = "WritingTools_RyzenAI_FastFlowLM_ActivateWindow";
 
     private static void Log(string msg)
     {
@@ -30,6 +31,8 @@ public partial class App : Application
 
     private static Mutex? _mutex;
     private static bool _hasMutex;
+    private EventWaitHandle? _activateEvent;
+    private RegisteredWaitHandle? _activateWaitRegistration;
     private NotifyIcon? _notifyIcon;
     private MainWindow? _mainWindow;
     private FlmApiService? _flmService;
@@ -43,24 +46,49 @@ public partial class App : Application
 
         Log("App.OnStartup called");
 
-        // Single instance check
-        const string mutexName = "WritingTools_RyzenAI_FastFlowLM_SingleInstance";
-        _mutex = new Mutex(true, mutexName, out bool createdNew);
+        // Single instance check with seamless IPC window activation instead of an error popup
+        _mutex = new Mutex(true, SingleInstanceMutexName, out bool createdNew);
         _hasMutex = createdNew;
 
         Log($"Mutex createdNew: {createdNew}");
 
         if (!createdNew)
         {
-            Log("Another instance already running. Exiting.");
-            MessageBox.Show(
-                "Local Writing Tools is already running in the system tray.\nPress Alt+Shift+G or click the tray icon.",
-                "Local Writing Tools",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information
-            );
+            Log("Another instance already running. Signaling existing instance to activate window.");
+            try
+            {
+                using var evt = EventWaitHandle.OpenExisting(ActivateInstanceEventName);
+                evt.Set();
+            }
+            catch (Exception ex)
+            {
+                Log($"Could not signal existing instance: {ex.Message}");
+            }
             Shutdown();
             return;
+        }
+
+        // Listen for activation signals when the user launches the shortcut again while minimized to tray
+        try
+        {
+            _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateInstanceEventName);
+            _activateWaitRegistration = ThreadPool.RegisterWaitForSingleObject(
+                _activateEvent,
+                (state, timedOut) =>
+                {
+                    if (!timedOut)
+                    {
+                        Dispatcher.BeginInvoke(() => _mainWindow?.ShowAndActivate());
+                    }
+                },
+                null,
+                -1,
+                executeOnlyOnce: false
+            );
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to register activation wait handle: {ex.Message}");
         }
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -103,7 +131,7 @@ public partial class App : Application
             Visible = true
         };
 
-        // Click to toggle window
+        // Left-click to toggle window
         _notifyIcon.MouseClick += (s, e) =>
         {
             if (e.Button == MouseButtons.Left)
@@ -125,6 +153,17 @@ public partial class App : Application
         var openItem = new ToolStripMenuItem("Open (Alt+Shift+G)", null, (s, e) => ToggleMainWindow());
         contextMenu.Items.Add(openItem);
 
+        var pinItem = new ToolStripMenuItem("Pin Always on Top")
+        {
+            Checked = _settingsService?.Settings.AlwaysOnTop ?? false,
+            CheckOnClick = true
+        };
+        pinItem.Click += (s, e) =>
+        {
+            _mainWindow?.SetAlwaysOnTop(pinItem.Checked);
+        };
+        contextMenu.Items.Add(pinItem);
+
         contextMenu.Items.Add(new ToolStripSeparator());
 
         var autoCopyItem = new ToolStripMenuItem("Auto-Copy Enabled")
@@ -132,7 +171,7 @@ public partial class App : Application
             Checked = _settingsService?.Settings.AutoCopy ?? true,
             CheckOnClick = true
         };
-        autoCopyItem.CheckedChanged += (s, e) =>
+        autoCopyItem.Click += (s, e) =>
         {
             if (_settingsService != null)
             {
@@ -147,10 +186,24 @@ public partial class App : Application
         contextMenu.Items.Add(autoCopyItem);
 
         var themeMenu = new ToolStripMenuItem("Theme");
-        themeMenu.DropDownItems.Add(new ToolStripMenuItem("System (Auto)", null, (s, e) => _mainWindow?.SetTheme(AppTheme.System)));
-        themeMenu.DropDownItems.Add(new ToolStripMenuItem("Light", null, (s, e) => _mainWindow?.SetTheme(AppTheme.Light)));
-        themeMenu.DropDownItems.Add(new ToolStripMenuItem("Dark", null, (s, e) => _mainWindow?.SetTheme(AppTheme.Dark)));
+        var themeSysItem = new ToolStripMenuItem("System (Auto)", null, (s, e) => _mainWindow?.SetTheme(AppTheme.System));
+        var themeLightItem = new ToolStripMenuItem("Light", null, (s, e) => _mainWindow?.SetTheme(AppTheme.Light));
+        var themeDarkItem = new ToolStripMenuItem("Dark", null, (s, e) => _mainWindow?.SetTheme(AppTheme.Dark));
+        themeMenu.DropDownItems.Add(themeSysItem);
+        themeMenu.DropDownItems.Add(themeLightItem);
+        themeMenu.DropDownItems.Add(themeDarkItem);
         contextMenu.Items.Add(themeMenu);
+
+        // Two-way sync: refresh menu checkmarks dynamically whenever tray menu opens
+        contextMenu.Opening += (s, e) =>
+        {
+            autoCopyItem.Checked = _settingsService?.Settings.AutoCopy ?? true;
+            pinItem.Checked = _settingsService?.Settings.AlwaysOnTop ?? false;
+            var curTheme = _settingsService?.Settings.Theme ?? AppTheme.System;
+            themeSysItem.Checked = curTheme == AppTheme.System;
+            themeLightItem.Checked = curTheme == AppTheme.Light;
+            themeDarkItem.Checked = curTheme == AppTheme.Dark;
+        };
 
         contextMenu.Items.Add(new ToolStripSeparator());
 
@@ -206,6 +259,15 @@ public partial class App : Application
             _notifyIcon.Dispose();
             _notifyIcon = null;
         }
+
+        try
+        {
+            _activateWaitRegistration?.Unregister(null);
+            _activateWaitRegistration = null;
+            _activateEvent?.Dispose();
+            _activateEvent = null;
+        }
+        catch { }
 
         if (_hasMutex && _mutex != null)
         {

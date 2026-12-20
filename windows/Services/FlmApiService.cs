@@ -106,6 +106,37 @@ public class FlmApiService
         _ => "http://127.0.0.1:52625"
     };
 
+    public static bool IsLocalEndpoint(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return true;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return false;
+
+        var host = uri.Host;
+        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+            host == "127.0.0.1" ||
+            host == "::1" ||
+            host == "[::1]")
+        {
+            return true;
+        }
+
+        if (System.Net.IPAddress.TryParse(host, out var ip))
+        {
+            if (System.Net.IPAddress.IsLoopback(ip)) return true;
+        }
+
+        return false;
+    }
+
+    private static int GetConfiguredPort(string baseUrl, int defaultPort)
+    {
+        if (Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && uri.Port > 0 && !uri.IsDefaultPort)
+        {
+            return uri.Port;
+        }
+        return defaultPort;
+    }
+
     public static async Task<(bool Success, int ModelCount, string Message)> TestConnectionAsync(string baseUrl, string? apiKey = null)
     {
         try
@@ -160,6 +191,9 @@ public class FlmApiService
         }
     }
 
+    private static readonly System.Text.RegularExpressions.Regex FlmServeModelRegex =
+        new(@"serve\s+([^\s]+)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     private DateTime _lastModelDetect = DateTime.MinValue;
 
     public string? DetectRunningModel(bool force = false)
@@ -169,9 +203,29 @@ public class FlmApiService
             return ActiveModel;
         }
 
+        _lastModelDetect = DateTime.UtcNow;
+
+        // Fast O(1) process check before invoking expensive WMI Win32_Process query
+        var procs = Process.GetProcessesByName("flm");
+        bool anyFlm = procs.Length > 0;
+        foreach (var p in procs)
+        {
+            try { p.Dispose(); } catch { }
+        }
+
+        if (!anyFlm)
+        {
+            ActiveModel = null;
+            return null;
+        }
+
+        if (!force && _serverProcess != null && !_serverProcess.HasExited && !string.IsNullOrEmpty(ActiveModel))
+        {
+            return ActiveModel;
+        }
+
         try
         {
-            _lastModelDetect = DateTime.UtcNow;
             using var searcher = new System.Management.ManagementObjectSearcher(
                 "SELECT CommandLine FROM Win32_Process WHERE Name = 'flm.exe'");
             foreach (var obj in searcher.Get())
@@ -179,7 +233,7 @@ public class FlmApiService
                 var cmd = obj["CommandLine"]?.ToString();
                 if (!string.IsNullOrEmpty(cmd))
                 {
-                    var match = System.Text.RegularExpressions.Regex.Match(cmd, @"serve\s+([^\s]+)");
+                    var match = FlmServeModelRegex.Match(cmd);
                     if (match.Success)
                     {
                         var model = match.Groups[1].Value.Trim('"', '\'');
@@ -294,11 +348,12 @@ public class FlmApiService
 
         try
         {
-            progress?.Report($"Starting FLM with {modelTag}...");
+            int flmPort = GetConfiguredPort(_currentBaseUrl, 52625);
+            progress?.Report($"Starting FLM with {modelTag} on port {flmPort}...");
             var startInfo = new ProcessStartInfo
             {
                 FileName = "flm",
-                Arguments = $"serve {modelTag} --port 52625 --pmode performance",
+                Arguments = $"serve {modelTag} --port {flmPort} --pmode performance",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -834,6 +889,7 @@ public class FlmApiService
             ["temperature"] = temperature,
             ["max_tokens"] = 2048,
             ["stream"] = true,
+            ["store"] = false,
             ["stream_options"] = new { include_usage = true }
         };
 

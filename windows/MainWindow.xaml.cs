@@ -50,10 +50,89 @@ public partial class MainWindow : Window
     private DispatcherTimer? _typingAnimationTimer;
     private DispatcherTimer? _metricsTimer;
     private readonly SystemMetricsService _metricsService;
-    private AppMode _editingPromptMode = AppMode.QuickFix;
+    private string _editingPromptKey = AppSettings.PromptKeyQuickFix;
+    private readonly Dictionary<string, string> _stagedPrompts = new(StringComparer.OrdinalIgnoreCase);
     private bool _cursorVisible = true;
     private bool _isThinking;
     private int _thinkingChars;
+
+    // Pre-frozen static brush palettes (zero UI thread allocations during theme switches, telemetry ticks, or diff rendering)
+    private static SolidColorBrush FreezeBrush(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    private static readonly SolidColorBrush IdleTelemetryDotBrush = FreezeBrush(Color.FromRgb(0x71, 0x71, 0x7A));
+    private static readonly SolidColorBrush LightCtxContainerBg = FreezeBrush(Color.FromRgb(240, 253, 244));
+    private static readonly SolidColorBrush LightCtxBorder = FreezeBrush(Color.FromRgb(22, 163, 74));
+    private static readonly SolidColorBrush LightCtxText = FreezeBrush(Color.FromRgb(21, 128, 61));
+    private static readonly SolidColorBrush LightCtxBadgeBg = FreezeBrush(Color.FromRgb(220, 252, 231));
+    private static readonly SolidColorBrush DarkCtxContainerBg = FreezeBrush(Color.FromRgb(18, 33, 28));
+    private static readonly SolidColorBrush DarkCtxBorder = FreezeBrush(Color.FromRgb(34, 197, 94));
+    private static readonly SolidColorBrush DarkCtxText = FreezeBrush(Color.FromRgb(74, 222, 128));
+    private static readonly SolidColorBrush DarkCtxBadgeBg = FreezeBrush(Color.FromRgb(20, 53, 37));
+
+    private static readonly SolidColorBrush LightDiffAddedBg = FreezeBrush(Color.FromArgb(55, 22, 163, 74));
+    private static readonly SolidColorBrush LightDiffAddedFg = FreezeBrush(Color.FromRgb(21, 128, 61));
+    private static readonly SolidColorBrush DarkDiffAddedBg = FreezeBrush(Color.FromArgb(60, 34, 197, 94));
+    private static readonly SolidColorBrush DarkDiffAddedFg = FreezeBrush(Color.FromRgb(74, 222, 128));
+    private static readonly SolidColorBrush LightDiffRemovedBg = FreezeBrush(Color.FromArgb(50, 220, 38, 38));
+    private static readonly SolidColorBrush LightDiffRemovedFg = FreezeBrush(Color.FromRgb(185, 28, 28));
+    private static readonly SolidColorBrush DarkDiffRemovedBg = FreezeBrush(Color.FromArgb(60, 239, 68, 68));
+    private static readonly SolidColorBrush DarkDiffRemovedFg = FreezeBrush(Color.FromRgb(252, 165, 165));
+    private static readonly SolidColorBrush LightDiffIdenticalBg = FreezeBrush(Color.FromRgb(240, 253, 244));
+    private static readonly SolidColorBrush DarkDiffIdenticalBg = FreezeBrush(Color.FromArgb(40, 34, 197, 94));
+    private static readonly SolidColorBrush DarkDiffIdenticalBorder = FreezeBrush(Color.FromArgb(120, 34, 197, 94));
+
+    private static readonly Dictionary<string, SolidColorBrush> LightThemeBrushes = new()
+    {
+        ["BgDarkBrush"] = FreezeBrush(Color.FromRgb(244, 246, 249)),
+        ["BgSurfaceBrush"] = FreezeBrush(Color.FromRgb(255, 255, 255)),
+        ["BgCardBrush"] = FreezeBrush(Color.FromRgb(255, 255, 255)),
+        ["BgSegmentTrackBrush"] = FreezeBrush(Color.FromRgb(226, 232, 240)),
+        ["BgSegmentActiveBrush"] = FreezeBrush(Color.FromRgb(255, 255, 255)),
+        ["BgPillBrush"] = FreezeBrush(Color.FromRgb(255, 255, 255)),
+        ["BgPillHoverBrush"] = FreezeBrush(Color.FromRgb(237, 242, 247)),
+        ["BorderBrush"] = FreezeBrush(Color.FromRgb(203, 213, 225)),
+        ["BorderLightBrush"] = FreezeBrush(Color.FromRgb(148, 163, 184)),
+        ["AccentBrush"] = FreezeBrush(Color.FromRgb(79, 70, 229)),
+        ["AccentHoverBrush"] = FreezeBrush(Color.FromRgb(67, 56, 202)),
+        ["AccentActiveBrush"] = FreezeBrush(Color.FromRgb(238, 242, 255)),
+        ["TextPrimaryBrush"] = FreezeBrush(Color.FromRgb(15, 23, 42)),
+        ["TextSecondaryBrush"] = FreezeBrush(Color.FromRgb(71, 85, 105)),
+        ["TextMutedBrush"] = FreezeBrush(Color.FromRgb(100, 116, 139)),
+        ["GreenBrush"] = FreezeBrush(Color.FromRgb(22, 163, 74)),
+        ["RedBrush"] = FreezeBrush(Color.FromRgb(220, 38, 38)),
+        ["YellowBrush"] = FreezeBrush(Color.FromRgb(217, 119, 6)),
+        ["OverlayScrimBrush"] = FreezeBrush(Color.FromArgb(110, 15, 23, 42)),
+        ["ToastBgBrush"] = FreezeBrush(Color.FromRgb(255, 255, 255))
+    };
+
+    private static readonly Dictionary<string, SolidColorBrush> DarkThemeBrushes = new()
+    {
+        ["BgDarkBrush"] = FreezeBrush(Color.FromRgb(10, 10, 13)),
+        ["BgSurfaceBrush"] = FreezeBrush(Color.FromRgb(19, 19, 24)),
+        ["BgCardBrush"] = FreezeBrush(Color.FromRgb(14, 14, 19)),
+        ["BgSegmentTrackBrush"] = FreezeBrush(Color.FromRgb(24, 24, 32)),
+        ["BgSegmentActiveBrush"] = FreezeBrush(Color.FromRgb(46, 46, 62)),
+        ["BgPillBrush"] = FreezeBrush(Color.FromRgb(26, 26, 36)),
+        ["BgPillHoverBrush"] = FreezeBrush(Color.FromRgb(36, 36, 50)),
+        ["BorderBrush"] = FreezeBrush(Color.FromRgb(37, 37, 51)),
+        ["BorderLightBrush"] = FreezeBrush(Color.FromRgb(52, 52, 70)),
+        ["AccentBrush"] = FreezeBrush(Color.FromRgb(99, 102, 241)),
+        ["AccentHoverBrush"] = FreezeBrush(Color.FromRgb(79, 70, 229)),
+        ["AccentActiveBrush"] = FreezeBrush(Color.FromRgb(30, 27, 75)),
+        ["TextPrimaryBrush"] = FreezeBrush(Color.FromRgb(244, 244, 246)),
+        ["TextSecondaryBrush"] = FreezeBrush(Color.FromRgb(161, 161, 170)),
+        ["TextMutedBrush"] = FreezeBrush(Color.FromRgb(113, 113, 122)),
+        ["GreenBrush"] = FreezeBrush(Color.FromRgb(34, 197, 94)),
+        ["RedBrush"] = FreezeBrush(Color.FromRgb(239, 68, 68)),
+        ["YellowBrush"] = FreezeBrush(Color.FromRgb(245, 158, 11)),
+        ["OverlayScrimBrush"] = FreezeBrush(Color.FromArgb(176, 0, 0, 0)),
+        ["ToastBgBrush"] = FreezeBrush(Color.FromRgb(24, 24, 34))
+    };
 
     // Buffer separation: QuickFix, Brainstorm, and DetailedReview share draft text, but each mode maintains its own independent Result buffer
     private string _replyDraftBuffer = string.Empty;
@@ -76,7 +155,11 @@ public partial class MainWindow : Window
         _metricsService = new SystemMetricsService();
 
         _currentTheme = _settingsService.Settings.Theme;
+        _currentTone = _settingsService.Settings.LastTone;
+        RestoreWindowPlacement();
         ApplyTheme(_currentTheme);
+        SetAlwaysOnTop(_settingsService.Settings.AlwaysOnTop, saveSettings: false);
+        UpdateToneHighlights();
 
         // Set application icon from IconHelper
         try
@@ -137,12 +220,57 @@ public partial class MainWindow : Window
         TxtDraft.Focus();
     }
 
+    private void RestoreWindowPlacement()
+    {
+        var s = _settingsService.Settings;
+        if (s.WindowWidth >= MinWidth && s.WindowWidth <= 3840)
+        {
+            Width = s.WindowWidth;
+        }
+        if (s.WindowHeight >= MinHeight && s.WindowHeight <= 2400)
+        {
+            Height = s.WindowHeight;
+        }
+
+        if (s.WindowLeft.HasValue && s.WindowTop.HasValue)
+        {
+            double vLeft = SystemParameters.VirtualScreenLeft;
+            double vTop = SystemParameters.VirtualScreenTop;
+            double vRight = vLeft + SystemParameters.VirtualScreenWidth;
+            double vBottom = vTop + SystemParameters.VirtualScreenHeight;
+
+            if (s.WindowLeft.Value >= vLeft - 40 && s.WindowLeft.Value + 120 <= vRight &&
+                s.WindowTop.Value >= vTop - 20 && s.WindowTop.Value + 120 <= vBottom)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = s.WindowLeft.Value;
+                Top = s.WindowTop.Value;
+            }
+        }
+    }
+
+    private void SaveWindowPlacement()
+    {
+        if (WindowState == WindowState.Normal)
+        {
+            if (ActualWidth >= MinWidth) _settingsService.Settings.WindowWidth = ActualWidth;
+            if (ActualHeight >= MinHeight) _settingsService.Settings.WindowHeight = ActualHeight;
+            if (!double.IsNaN(Left) && !double.IsNaN(Top))
+            {
+                _settingsService.Settings.WindowLeft = Left;
+                _settingsService.Settings.WindowTop = Top;
+            }
+        }
+    }
+
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        SaveWindowPlacement();
         if (!_isExplicitExit)
         {
             // Close button hides window to system tray and pauses background UI polling for 0% idle CPU
             e.Cancel = true;
+            _settingsService.Save();
             _serverPollTimer?.Stop();
             _metricsTimer?.Stop();
             _metricsService.SetPaused(true);
@@ -216,54 +344,14 @@ public partial class MainWindow : Window
             _ => IsWindowsLightTheme()
         };
 
-        if (_isLightThemeEffective)
+        var palette = _isLightThemeEffective ? LightThemeBrushes : DarkThemeBrushes;
+        foreach (var kv in palette)
         {
-            Resources["BgDarkBrush"] = new SolidColorBrush(Color.FromRgb(244, 246, 249));
-            Resources["BgSurfaceBrush"] = new SolidColorBrush(Color.FromRgb(255, 255, 255));
-            Resources["BgCardBrush"] = new SolidColorBrush(Color.FromRgb(255, 255, 255));
-            Resources["BgSegmentTrackBrush"] = new SolidColorBrush(Color.FromRgb(226, 232, 240));
-            Resources["BgSegmentActiveBrush"] = new SolidColorBrush(Color.FromRgb(255, 255, 255));
-            Resources["BgPillBrush"] = new SolidColorBrush(Color.FromRgb(255, 255, 255));
-            Resources["BgPillHoverBrush"] = new SolidColorBrush(Color.FromRgb(237, 242, 247));
-            Resources["BorderBrush"] = new SolidColorBrush(Color.FromRgb(203, 213, 225));
-            Resources["BorderLightBrush"] = new SolidColorBrush(Color.FromRgb(148, 163, 184));
-            Resources["AccentBrush"] = new SolidColorBrush(Color.FromRgb(79, 70, 229));
-            Resources["AccentHoverBrush"] = new SolidColorBrush(Color.FromRgb(67, 56, 202));
-            Resources["AccentActiveBrush"] = new SolidColorBrush(Color.FromRgb(238, 242, 255));
-            Resources["TextPrimaryBrush"] = new SolidColorBrush(Color.FromRgb(15, 23, 42));
-            Resources["TextSecondaryBrush"] = new SolidColorBrush(Color.FromRgb(71, 85, 105));
-            Resources["TextMutedBrush"] = new SolidColorBrush(Color.FromRgb(100, 116, 139));
-            Resources["GreenBrush"] = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-            Resources["RedBrush"] = new SolidColorBrush(Color.FromRgb(220, 38, 38));
-            Resources["YellowBrush"] = new SolidColorBrush(Color.FromRgb(217, 119, 6));
-            Resources["OverlayScrimBrush"] = new SolidColorBrush(Color.FromArgb(110, 15, 23, 42));
-            Resources["ToastBgBrush"] = new SolidColorBrush(Color.FromRgb(255, 255, 255));
-        }
-        else
-        {
-            Resources["BgDarkBrush"] = new SolidColorBrush(Color.FromRgb(10, 10, 13));
-            Resources["BgSurfaceBrush"] = new SolidColorBrush(Color.FromRgb(19, 19, 24));
-            Resources["BgCardBrush"] = new SolidColorBrush(Color.FromRgb(14, 14, 19));
-            Resources["BgSegmentTrackBrush"] = new SolidColorBrush(Color.FromRgb(24, 24, 32));
-            Resources["BgSegmentActiveBrush"] = new SolidColorBrush(Color.FromRgb(46, 46, 62));
-            Resources["BgPillBrush"] = new SolidColorBrush(Color.FromRgb(26, 26, 36));
-            Resources["BgPillHoverBrush"] = new SolidColorBrush(Color.FromRgb(36, 36, 50));
-            Resources["BorderBrush"] = new SolidColorBrush(Color.FromRgb(37, 37, 51));
-            Resources["BorderLightBrush"] = new SolidColorBrush(Color.FromRgb(52, 52, 70));
-            Resources["AccentBrush"] = new SolidColorBrush(Color.FromRgb(99, 102, 241));
-            Resources["AccentHoverBrush"] = new SolidColorBrush(Color.FromRgb(79, 70, 229));
-            Resources["AccentActiveBrush"] = new SolidColorBrush(Color.FromRgb(30, 27, 75));
-            Resources["TextPrimaryBrush"] = new SolidColorBrush(Color.FromRgb(244, 244, 246));
-            Resources["TextSecondaryBrush"] = new SolidColorBrush(Color.FromRgb(161, 161, 170));
-            Resources["TextMutedBrush"] = new SolidColorBrush(Color.FromRgb(113, 113, 122));
-            Resources["GreenBrush"] = new SolidColorBrush(Color.FromRgb(34, 197, 94));
-            Resources["RedBrush"] = new SolidColorBrush(Color.FromRgb(239, 68, 68));
-            Resources["YellowBrush"] = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-            Resources["OverlayScrimBrush"] = new SolidColorBrush(Color.FromArgb(176, 0, 0, 0));
-            Resources["ToastBgBrush"] = new SolidColorBrush(Color.FromRgb(24, 24, 34));
+            Resources[kv.Key] = kv.Value;
         }
 
         UpdateResponsiveHeaderLayout();
+        UpdatePinTopmostVisual();
 
         UpdateThemeSegmentButtons();
         ApplyDwmAttributes();
@@ -363,8 +451,8 @@ public partial class MainWindow : Window
         double winWidth = overrideWidth ?? (ActualWidth > 0 ? ActualWidth : Width);
         if (double.IsNaN(winWidth) || winWidth <= 0) winWidth = 700;
 
-        // Compact labels on narrow windows (< 640px) so CmbModels retains plenty of width
-        bool isCompact = winWidth < 640;
+        // Compact labels on narrow windows (< 670px) so CmbModels retains plenty of width
+        bool isCompact = winWidth < 670;
         if (TxtThemeBadge != null)
         {
             TxtThemeBadge.Text = isCompact
@@ -401,6 +489,49 @@ public partial class MainWindow : Window
 
     public double ModelDropdownWidth => CmbModels.ActualWidth > 0 ? CmbModels.ActualWidth : CmbModels.Width;
     public bool IsHotkeyBadgeVisible => BdHotkeyBadge.Visibility == Visibility.Visible;
+
+    public bool IsAlwaysOnTop
+    {
+        get => Topmost;
+        set => SetAlwaysOnTop(value);
+    }
+
+    public void SetAlwaysOnTop(bool topmost, bool saveSettings = true)
+    {
+        Topmost = topmost;
+        if (saveSettings)
+        {
+            _settingsService.Settings.AlwaysOnTop = topmost;
+            _settingsService.Save();
+        }
+        UpdatePinTopmostVisual();
+    }
+
+    private void UpdatePinTopmostVisual()
+    {
+        if (BtnPinTopmost == null || TxtPinBadge == null) return;
+        if (Topmost)
+        {
+            BtnPinTopmost.Background = (SolidColorBrush)FindResource("AccentActiveBrush");
+            BtnPinTopmost.BorderBrush = (SolidColorBrush)FindResource("AccentBrush");
+            TxtPinBadge.Opacity = 1.0;
+            BtnPinTopmost.ToolTip = "Window is pinned Always on Top (Ctrl+T to unpin)";
+        }
+        else
+        {
+            BtnPinTopmost.Background = (SolidColorBrush)FindResource("BgPillBrush");
+            BtnPinTopmost.BorderBrush = (SolidColorBrush)FindResource("BorderBrush");
+            TxtPinBadge.Opacity = 0.6;
+            BtnPinTopmost.ToolTip = "Pin window Always on Top (Ctrl+T)";
+        }
+    }
+
+    private void BtnPinTopmost_Click(object sender, RoutedEventArgs e)
+    {
+        SetAlwaysOnTop(!Topmost);
+        TxtStatus.Text = Topmost ? "Pinned window Always on Top" : "Unpinned window";
+    }
+
     private void BtnQuit_Click(object sender, RoutedEventArgs e)
     {
         _isExplicitExit = true;
@@ -450,7 +581,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Ctrl+1..4 -> Fast Mode Switching
+        // Ctrl+1..4 -> Fast Mode Switching, Ctrl+T -> Pin Always on Top
         if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control &&
             (Keyboard.Modifiers & ModifierKeys.Shift) == 0 &&
             (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
@@ -459,6 +590,7 @@ public partial class MainWindow : Window
             if (e.Key == Key.D2 || e.Key == Key.NumPad2) { SetMode(AppMode.Brainstorm); e.Handled = true; return; }
             if (e.Key == Key.D3 || e.Key == Key.NumPad3) { SetMode(AppMode.DetailedReview); e.Handled = true; return; }
             if (e.Key == Key.D4 || e.Key == Key.NumPad4) { SetMode(AppMode.Summarize); e.Handled = true; return; }
+            if (e.Key == Key.T) { BtnPinTopmost_Click(this, new RoutedEventArgs()); e.Handled = true; return; }
         }
     }
 
@@ -497,7 +629,8 @@ public partial class MainWindow : Window
         {
             ShowAndActivate(copiedText);
 
-            if (!string.IsNullOrWhiteSpace(TxtDraft.Text) && !_isGenerating)
+            // Only auto-start AI generation when new selected text was genuinely copied by the hotkey
+            if (!string.IsNullOrWhiteSpace(copiedText) && !_isGenerating)
             {
                 await RunImproveAsync();
             }
@@ -717,7 +850,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            DotNpuTelemetry.Fill = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
+            DotNpuTelemetry.Fill = IdleTelemetryDotBrush;
         }
     }
 
@@ -1168,6 +1301,8 @@ public partial class MainWindow : Window
                 }
                 break;
         }
+
+        UpdateResultActionButtons();
     }
 
     private void BtnTone_Click(object sender, RoutedEventArgs e)
@@ -1175,6 +1310,8 @@ public partial class MainWindow : Window
         if (sender is Button btn && btn.Tag is string toneStr && Enum.TryParse<TonePreset>(toneStr, out var tone))
         {
             _currentTone = tone;
+            _settingsService.Settings.LastTone = tone;
+            _settingsService.Save();
             UpdateToneHighlights();
             UpdateDraftLabelsForModeAndTone();
         }
@@ -1266,6 +1403,16 @@ public partial class MainWindow : Window
         OpenSettingsModal(showServerTab: false);
     }
 
+    private static readonly string[] AllEditablePromptKeys =
+    {
+        AppSettings.PromptKeyQuickFix,
+        AppSettings.PromptKeyBrainstorm,
+        AppSettings.PromptKeyDetailedReview,
+        AppSettings.PromptKeySummarize,
+        AppSettings.PromptKeyRephrase,
+        AppSettings.PromptKeyInternal
+    };
+
     public void OpenSettingsModal(bool showServerTab = true)
     {
         _modalSelectedProvider = _settingsService.Settings.Provider;
@@ -1273,14 +1420,47 @@ public partial class MainWindow : Window
 
         TxtSettingsServerUrl.Text = _settingsService.Settings.GetEffectiveBaseUrl();
         TxtSettingsApiKey.Text = _settingsService.Settings.CustomApiKey;
+        ChkSaveHistoryToDisk.IsChecked = _settingsService.Settings.SaveHistoryToDisk;
         TxtTestConnectionResult.Text = "";
+        UpdateExternalUrlWarning();
 
-        _editingPromptMode = _currentMode;
+        // Stage prompts in a temporary dictionary so Cancel discards any unsaved edits
+        _stagedPrompts.Clear();
+        foreach (var key in AllEditablePromptKeys)
+        {
+            _stagedPrompts[key] = _settingsService.Settings.GetPromptByKey(key);
+        }
+
+        if (_currentMode != AppMode.Summarize && _currentTone == TonePreset.Internal)
+        {
+            _editingPromptKey = AppSettings.PromptKeyInternal;
+        }
+        else if (_currentMode == AppMode.QuickFix && _currentTone == TonePreset.Rephrase)
+        {
+            _editingPromptKey = AppSettings.PromptKeyRephrase;
+        }
+        else
+        {
+            _editingPromptKey = _currentMode.ToString();
+        }
+
         UpdatePromptTabsStyling();
-        TxtPromptEditor.Text = _settingsService.Settings.GetSystemPrompt(_editingPromptMode);
+        TxtPromptEditor.Text = _stagedPrompts[_editingPromptKey];
 
         SetSettingsActiveTab(showServerTab);
         OverlaySettings.Visibility = Visibility.Visible;
+    }
+
+    private void TxtSettingsServerUrl_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateExternalUrlWarning();
+    }
+
+    private void UpdateExternalUrlWarning()
+    {
+        if (BdExternalUrlWarning == null || TxtSettingsServerUrl == null) return;
+        bool isLocal = FlmApiService.IsLocalEndpoint(TxtSettingsServerUrl.Text);
+        BdExternalUrlWarning.Visibility = isLocal ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void SetSettingsActiveTab(bool isServerTab)
@@ -1402,7 +1582,14 @@ public partial class MainWindow : Window
         }
 
         _settingsService.Settings.CustomApiKey = TxtSettingsApiKey.Text.Trim();
-        _settingsService.Settings.SetSystemPrompt(_editingPromptMode, TxtPromptEditor.Text);
+        _settingsService.Settings.SaveHistoryToDisk = ChkSaveHistoryToDisk.IsChecked ?? true;
+
+        // Commit staged system prompt edits across all 6 prompt tabs
+        _stagedPrompts[_editingPromptKey] = TxtPromptEditor.Text;
+        foreach (var kv in _stagedPrompts)
+        {
+            _settingsService.Settings.SetPromptByKey(kv.Key, kv.Value);
+        }
         _settingsService.Save();
 
         _flmService.ConfigureProvider(_modalSelectedProvider, _settingsService.Settings.GetEffectiveBaseUrl(), _settingsService.Settings.CustomApiKey);
@@ -1419,31 +1606,50 @@ public partial class MainWindow : Window
 
     private void BtnCloseSettings_Click(object sender, RoutedEventArgs e)
     {
+        _stagedPrompts.Clear();
         OverlaySettings.Visibility = Visibility.Collapsed;
     }
 
+    public void SwitchSettingsPromptTab(string promptKey)
+    {
+        if (!AllEditablePromptKeys.Contains(promptKey, StringComparer.OrdinalIgnoreCase)) return;
+        _stagedPrompts[_editingPromptKey] = TxtPromptEditor.Text;
+        _editingPromptKey = promptKey;
+        UpdatePromptTabsStyling();
+        TxtPromptEditor.Text = _stagedPrompts.TryGetValue(_editingPromptKey, out var staged)
+            ? staged
+            : _settingsService.Settings.GetPromptByKey(_editingPromptKey);
+    }
+
+    public string CurrentPromptEditorText
+    {
+        get => TxtPromptEditor.Text;
+        set => TxtPromptEditor.Text = value;
+    }
+
+    public void CancelSettingsModal() => BtnCloseSettings_Click(this, new RoutedEventArgs());
+
     private void BtnPromptTab_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button btn && btn.Tag is string modeStr && Enum.TryParse<AppMode>(modeStr, out var mode))
+        if (sender is Button btn && btn.Tag is string keyStr)
         {
-            // Temporarily update current tab text in memory
-            _settingsService.Settings.SetSystemPrompt(_editingPromptMode, TxtPromptEditor.Text);
-            _editingPromptMode = mode;
-            UpdatePromptTabsStyling();
-            TxtPromptEditor.Text = _settingsService.Settings.GetSystemPrompt(_editingPromptMode);
+            SwitchSettingsPromptTab(keyStr);
         }
     }
 
     private void UpdatePromptTabsStyling()
     {
-        HighlightPromptTab(BtnPromptTabQuickFix, _editingPromptMode == AppMode.QuickFix);
-        HighlightPromptTab(BtnPromptTabBrainstorm, _editingPromptMode == AppMode.Brainstorm);
-        HighlightPromptTab(BtnPromptTabDetailed, _editingPromptMode == AppMode.DetailedReview);
-        HighlightPromptTab(BtnPromptTabSummarize, _editingPromptMode == AppMode.Summarize);
+        HighlightPromptTab(BtnPromptTabQuickFix, string.Equals(_editingPromptKey, AppSettings.PromptKeyQuickFix, StringComparison.OrdinalIgnoreCase));
+        HighlightPromptTab(BtnPromptTabBrainstorm, string.Equals(_editingPromptKey, AppSettings.PromptKeyBrainstorm, StringComparison.OrdinalIgnoreCase));
+        HighlightPromptTab(BtnPromptTabDetailed, string.Equals(_editingPromptKey, AppSettings.PromptKeyDetailedReview, StringComparison.OrdinalIgnoreCase));
+        HighlightPromptTab(BtnPromptTabSummarize, string.Equals(_editingPromptKey, AppSettings.PromptKeySummarize, StringComparison.OrdinalIgnoreCase));
+        HighlightPromptTab(BtnPromptTabRephrase, string.Equals(_editingPromptKey, AppSettings.PromptKeyRephrase, StringComparison.OrdinalIgnoreCase));
+        HighlightPromptTab(BtnPromptTabInternal, string.Equals(_editingPromptKey, AppSettings.PromptKeyInternal, StringComparison.OrdinalIgnoreCase));
     }
 
     private void HighlightPromptTab(Button btn, bool isSelected)
     {
+        if (btn == null) return;
         if (isSelected)
         {
             btn.Background = (SolidColorBrush)FindResource("BgSegmentActiveBrush");
@@ -1460,7 +1666,9 @@ public partial class MainWindow : Window
 
     private void BtnResetPrompt_Click(object sender, RoutedEventArgs e)
     {
-        TxtPromptEditor.Text = AppSettings.GetDefaultPrompt(_editingPromptMode);
+        var def = AppSettings.GetDefaultPromptByKey(_editingPromptKey);
+        _stagedPrompts[_editingPromptKey] = def;
+        TxtPromptEditor.Text = def;
     }
 
     private void BtnSavePrompts_Click(object sender, RoutedEventArgs e) => BtnSaveSettings_Click(sender, e);
@@ -1547,8 +1755,15 @@ public partial class MainWindow : Window
         var text = TxtDraft.Text;
         TxtDraftWatermark.Visibility = string.IsNullOrEmpty(text) ? Visibility.Visible : Visibility.Collapsed;
 
-        int words = CountWords(text.AsSpan());
-        TxtInputCount.Text = $" words · {text.Length} chars";
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            TxtInputCount.Text = string.Empty;
+        }
+        else
+        {
+            int words = CountWords(text.AsSpan());
+            TxtInputCount.Text = $"{words} {(words == 1 ? "word" : "words")} · {text.Length} chars";
+        }
 
         // Keep mode-specific buffer in sync
         if (_currentMode == AppMode.Summarize)
@@ -1568,11 +1783,29 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(text))
         {
             TxtResultCount.Text = string.Empty;
+            UpdateResultActionButtons();
             return;
         }
         int words = CountWords(text.AsSpan());
-        TxtResultCount.Text = $" words · {text.Length} chars";
+        TxtResultCount.Text = $"{words} {(words == 1 ? "word" : "words")} · {text.Length} chars";
+        UpdateResultActionButtons();
     }
+
+    private void UpdateResultActionButtons()
+    {
+        if (BtnUseAsDraft == null || BtnCopyConcise == null || TxtResult == null) return;
+        var text = TxtResult.Text;
+        bool hasResult = !_isGenerating && !string.IsNullOrWhiteSpace(text);
+        BtnUseAsDraft.Visibility = hasResult ? Visibility.Visible : Visibility.Collapsed;
+
+        bool hasConcise = hasResult && _currentMode == AppMode.DetailedReview && SmartCopyService.HasConciseSection(text);
+        BtnCopyConcise.Visibility = hasConcise ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public string DraftCounterText => TxtInputCount.Text;
+    public string ResultCounterText => TxtResultCount.Text;
+    public bool IsCopyConciseVisible => BtnCopyConcise.Visibility == Visibility.Visible;
+    public bool IsUseAsDraftVisible => BtnUseAsDraft.Visibility == Visibility.Visible;
     private void TxtContext_TextChanged(object sender, TextChangedEventArgs e)
     {
         UpdateContextVisualState();
@@ -1610,32 +1843,32 @@ public partial class MainWindow : Window
 
             if (_isLightThemeEffective)
             {
-                BdContextContainer.Background = new SolidColorBrush(Color.FromRgb(240, 253, 244)); // #F0FDF4
-                BdContextContainer.BorderBrush = new SolidColorBrush(Color.FromRgb(22, 163, 74));   // #16A34A
+                BdContextContainer.Background = LightCtxContainerBg;
+                BdContextContainer.BorderBrush = LightCtxBorder;
                 BdContextContainer.BorderThickness = new Thickness(1.2);
-                LblContextHeader.Foreground = new SolidColorBrush(Color.FromRgb(21, 128, 61));      // #15803D
+                LblContextHeader.Foreground = LightCtxText;
                 LblContextHeader.FontWeight = FontWeights.SemiBold;
-                BadgeContextActive.Background = new SolidColorBrush(Color.FromRgb(220, 252, 231));  // #DCFCE7
-                BadgeContextActive.BorderBrush = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-                TxtContextBadge.Foreground = new SolidColorBrush(Color.FromRgb(21, 128, 61));
+                BadgeContextActive.Background = LightCtxBadgeBg;
+                BadgeContextActive.BorderBrush = LightCtxBorder;
+                TxtContextBadge.Foreground = LightCtxText;
             }
             else
             {
-                BdContextContainer.Background = new SolidColorBrush(Color.FromRgb(18, 33, 28));
-                BdContextContainer.BorderBrush = new SolidColorBrush(Color.FromRgb(34, 197, 94));
+                BdContextContainer.Background = DarkCtxContainerBg;
+                BdContextContainer.BorderBrush = DarkCtxBorder;
                 BdContextContainer.BorderThickness = new Thickness(1.2);
-                LblContextHeader.Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128));
+                LblContextHeader.Foreground = DarkCtxText;
                 LblContextHeader.FontWeight = FontWeights.SemiBold;
-                BadgeContextActive.Background = new SolidColorBrush(Color.FromRgb(20, 53, 37));
-                BadgeContextActive.BorderBrush = new SolidColorBrush(Color.FromRgb(34, 197, 94));
-                TxtContextBadge.Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128));
+                BadgeContextActive.Background = DarkCtxBadgeBg;
+                BadgeContextActive.BorderBrush = DarkCtxBorder;
+                TxtContextBadge.Foreground = DarkCtxText;
             }
         }
         else
         {
             TxtContextPreview.Text = string.Empty;
-            BdContextContainer.Background = new SolidColorBrush(Colors.Transparent);
-            BdContextContainer.BorderBrush = new SolidColorBrush(Colors.Transparent);
+            BdContextContainer.Background = Brushes.Transparent;
+            BdContextContainer.BorderBrush = Brushes.Transparent;
             BdContextContainer.BorderThickness = new Thickness(1);
             LblContextHeader.Foreground = (SolidColorBrush)FindResource("TextSecondaryBrush");
             LblContextHeader.FontWeight = FontWeights.Normal;
@@ -1693,6 +1926,36 @@ public partial class MainWindow : Window
     private void BtnContextClear_Click(object sender, RoutedEventArgs e)
     {
         TxtContext.Clear();
+    }
+
+    private void BtnQuickInstruction_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string instruction && !string.IsNullOrWhiteSpace(instruction))
+        {
+            AppendQuickContextInstruction(instruction);
+        }
+    }
+
+    public void AppendQuickContextInstruction(string instruction)
+    {
+        var existing = TxtContext.Text.Trim();
+        if (existing.Contains(instruction, StringComparison.OrdinalIgnoreCase))
+        {
+            TxtContext.Focus();
+            return;
+        }
+
+        TxtContext.Text = string.IsNullOrEmpty(existing)
+            ? instruction
+            : $"{existing}\n{instruction}";
+        TxtContext.CaretIndex = TxtContext.Text.Length;
+        TxtContext.Focus();
+    }
+
+    private void ChkAutoCopy_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsService.Settings.AutoCopy = ChkAutoCopy.IsChecked ?? true;
+        _settingsService.Save();
     }
 
     private void BtnTransform_Click(object sender, RoutedEventArgs e)
@@ -1773,6 +2036,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Capture mode, tone, and draft snapshot upfront so mid-stream tab switching never corrupts another tab's buffer
+        AppMode requestMode = _currentMode;
+        TonePreset requestTone = _currentTone;
+        string requestDraft = draftText;
+
         var isNpu = _flmService.CurrentProvider == LlmProvider.FastFlowLmNpu;
         var devName = isNpu ? "NPU" : "GPU";
 
@@ -1839,31 +2107,31 @@ public partial class MainWindow : Window
 
         SetDiffView(false);
 
-        // Build System Prompt
+        // Build System Prompt (respects custom prompts across all modes & presets)
         string systemPrompt;
-        if (_currentMode == AppMode.QuickFix && _currentTone == TonePreset.Rephrase)
+        if (requestMode == AppMode.QuickFix && requestTone == TonePreset.Rephrase)
         {
-            systemPrompt = AppSettings.DefaultRephrasePrompt;
+            systemPrompt = _settingsService.Settings.GetPromptByKey(AppSettings.PromptKeyRephrase);
         }
-        else if (_currentMode == AppMode.QuickFix && _currentTone == TonePreset.Internal)
+        else if (requestMode == AppMode.QuickFix && requestTone == TonePreset.Internal)
         {
-            systemPrompt = AppSettings.DefaultInternalPrompt;
+            systemPrompt = _settingsService.Settings.GetPromptByKey(AppSettings.PromptKeyInternal);
         }
-        else if (_currentMode == AppMode.Brainstorm && _currentTone == TonePreset.Internal)
+        else if (requestMode == AppMode.Brainstorm && requestTone == TonePreset.Internal)
         {
-            systemPrompt = AppSettings.DefaultInternalBrainstormPrompt;
+            systemPrompt = _settingsService.Settings.GetPromptByKey(AppSettings.PromptKeyInternalBrainstorm);
         }
-        else if (_currentMode == AppMode.DetailedReview && _currentTone == TonePreset.Internal)
+        else if (requestMode == AppMode.DetailedReview && requestTone == TonePreset.Internal)
         {
-            systemPrompt = AppSettings.DefaultInternalDetailedReviewPrompt;
+            systemPrompt = _settingsService.Settings.GetPromptByKey(AppSettings.PromptKeyInternalDetailedReview);
         }
         else
         {
-            systemPrompt = _settingsService.Settings.GetSystemPrompt(_currentMode);
+            systemPrompt = _settingsService.Settings.GetSystemPrompt(requestMode);
 
-            if (_currentMode != AppMode.Summarize)
+            if (requestMode != AppMode.Summarize)
             {
-                var toneInstruction = _currentTone switch
+                var toneInstruction = requestTone switch
                 {
                     TonePreset.Friendly => "\n\nTone: Ensure a warm, approachable, empathetic, and friendly customer support tone.",
                     TonePreset.Concise => "\n\nTone: Be as concise, direct, and efficient as possible, removing unnecessary words while keeping key details.",
@@ -1907,7 +2175,7 @@ public partial class MainWindow : Window
         _typingAnimationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _typingAnimationTimer.Tick += (s, ev) =>
         {
-            if (_isGenerating)
+            if (_isGenerating && _currentMode == requestMode)
             {
                 _cursorVisible = !_cursorVisible;
                 if (!string.IsNullOrEmpty(_accumulatedResult))
@@ -1934,7 +2202,7 @@ public partial class MainWindow : Window
             if (!string.IsNullOrEmpty(args.StatusMessage))
             {
                 TxtStatus.Text = args.StatusMessage;
-                if (string.IsNullOrEmpty(_accumulatedResult))
+                if (_currentMode == requestMode && string.IsNullOrEmpty(_accumulatedResult))
                 {
                     TxtResultEmpty.Visibility = Visibility.Visible;
                     TxtResultEmpty.Text = $"{args.StatusMessage} ▋";
@@ -1947,7 +2215,7 @@ public partial class MainWindow : Window
                 _thinkingChars = args.ThinkingCharCount;
                 TxtStatus.Text = string.IsNullOrEmpty(args.StatusMessage) ? $"Thinking... ({args.ThinkingCharCount} chars)" : args.StatusMessage;
                 TxtHeaderStats.Text = $"Thinking... ({args.ThinkingCharCount} chars)";
-                if (string.IsNullOrEmpty(_accumulatedResult))
+                if (_currentMode == requestMode && string.IsNullOrEmpty(_accumulatedResult))
                 {
                     TxtResultEmpty.Visibility = Visibility.Visible;
                     TxtResultEmpty.Text = $"🧠 Thinking... ({args.ThinkingCharCount} chars) ▋";
@@ -1956,17 +2224,20 @@ public partial class MainWindow : Window
             else if (!string.IsNullOrEmpty(args.Content))
             {
                 _isThinking = false;
-                TxtResultEmpty.Visibility = Visibility.Collapsed;
-                TxtStatus.Text = _currentMode == AppMode.Summarize ? "Summarizing..." : "Writing...";
+                TxtStatus.Text = requestMode == AppMode.Summarize ? "Summarizing..." : "Writing...";
                 _accumulatedResult += args.Content;
 
-                // Throttle UI layout & ScrollToEnd updates to ~30 FPS during high-speed streaming
-                long nowTicks = Environment.TickCount64;
-                if (nowTicks - _lastUiStreamUpdateMs >= 33)
+                if (_currentMode == requestMode)
                 {
-                    _lastUiStreamUpdateMs = nowTicks;
-                    TxtResult.Text = _accumulatedResult + " ▋";
-                    TxtResult.ScrollToEnd();
+                    TxtResultEmpty.Visibility = Visibility.Collapsed;
+                    // Throttle UI layout & ScrollToEnd updates to ~30 FPS during high-speed streaming
+                    long nowTicks = Environment.TickCount64;
+                    if (nowTicks - _lastUiStreamUpdateMs >= 33)
+                    {
+                        _lastUiStreamUpdateMs = nowTicks;
+                        TxtResult.Text = _accumulatedResult + " ▋";
+                        TxtResult.ScrollToEnd();
+                    }
                 }
             }
 
@@ -1985,7 +2256,7 @@ public partial class MainWindow : Window
                 var lmProgress = new Progress<string>(msg =>
                 {
                     TxtStatus.Text = msg;
-                    if (string.IsNullOrEmpty(_accumulatedResult))
+                    if (_currentMode == requestMode && string.IsNullOrEmpty(_accumulatedResult))
                     {
                         TxtResultEmpty.Visibility = Visibility.Visible;
                         TxtResultEmpty.Text = $"{msg} ▋";
@@ -1995,9 +2266,9 @@ public partial class MainWindow : Window
                 await _flmService.EnsureLmStudioModelReadyAsync(model.ModelId, lmProgress, _streamCts.Token);
             }
 
-            double requestTemp = (_currentMode != AppMode.Summarize && _currentTone == TonePreset.Rephrase)
+            double requestTemp = (requestMode != AppMode.Summarize && requestTone == TonePreset.Rephrase)
                 ? 0.55
-                : (_currentMode == AppMode.Brainstorm ? 0.3 : 0.2);
+                : (requestMode == AppMode.Brainstorm ? 0.3 : 0.2);
 
             await Task.Run(async () =>
             {
@@ -2015,33 +2286,18 @@ public partial class MainWindow : Window
             _typingAnimationTimer?.Stop();
             _typingAnimationTimer = null;
 
-            var cleanedOutput = SmartCopyService.CleanArtifacts(_accumulatedResult);
-            if (string.IsNullOrWhiteSpace(cleanedOutput))
-            {
-                TxtResultEmpty.Visibility = Visibility.Visible;
-                TxtResultEmpty.Text = "⚠ No rewritten text produced. For writing tools, setting Thinking to 'Off' is recommended.";
-                TxtStatus.Text = "Generation complete (no text produced)";
-                TxtResult.Clear();
-            }
-            else
-            {
-                TxtResultEmpty.Text = string.Empty;
-                TxtResultEmpty.Visibility = Visibility.Collapsed;
-                TxtResult.Text = cleanedOutput;
-                TxtResult.ScrollToEnd();
-                _accumulatedResult = cleanedOutput;
-                TxtStatus.Text = "Generation complete";
-            }
+            var cleanedOutput = SmartCopyService.CleanArtifacts(_accumulatedResult, requestDraft);
 
-            if (_currentMode == AppMode.Summarize)
+            // Always store the generated result into the originating mode's buffer (even if user switched tabs mid-stream)
+            if (requestMode == AppMode.Summarize)
             {
                 _summarizeResultBuffer = cleanedOutput;
             }
-            else if (_currentMode == AppMode.DetailedReview)
+            else if (requestMode == AppMode.DetailedReview)
             {
                 _detailedResultBuffer = cleanedOutput;
             }
-            else if (_currentMode == AppMode.Brainstorm)
+            else if (requestMode == AppMode.Brainstorm)
             {
                 _brainstormResultBuffer = cleanedOutput;
             }
@@ -2050,19 +2306,44 @@ public partial class MainWindow : Window
                 _quickFixResultBuffer = cleanedOutput;
             }
 
-            if (_currentMode == AppMode.QuickFix)
+            if (_currentMode == requestMode)
             {
-                RenderVisualDiff(draftText, cleanedOutput);
+                if (string.IsNullOrWhiteSpace(cleanedOutput))
+                {
+                    TxtResultEmpty.Visibility = Visibility.Visible;
+                    TxtResultEmpty.Text = "⚠ No rewritten text produced. For writing tools, setting Thinking to 'Off' is recommended.";
+                    TxtStatus.Text = "Generation complete (no text produced)";
+                    TxtResult.Clear();
+                }
+                else
+                {
+                    TxtResultEmpty.Text = string.Empty;
+                    TxtResultEmpty.Visibility = Visibility.Collapsed;
+                    TxtResult.Text = cleanedOutput;
+                    TxtResult.ScrollToEnd();
+                    _accumulatedResult = cleanedOutput;
+                    TxtStatus.Text = "Generation complete";
+                }
+
+                if (requestMode == AppMode.QuickFix)
+                {
+                    RenderVisualDiff(requestDraft, cleanedOutput);
+                }
+                else
+                {
+                    RenderMarkdownView(cleanedOutput);
+                }
             }
             else
             {
-                RenderMarkdownView(cleanedOutput);
+                TxtStatus.Text = $"Generation complete ({requestMode})";
             }
 
             var historyItem = new HistoryItem
             {
-                Mode = _currentMode,
-                OriginalText = draftText,
+                Mode = requestMode,
+                Tone = requestMode == AppMode.Summarize ? null : requestTone,
+                OriginalText = requestDraft,
                 ContextText = string.IsNullOrWhiteSpace(contextText) ? null : contextText,
                 ResultText = cleanedOutput,
                 StatsText = TxtHeaderStats.Text,
@@ -2073,7 +2354,7 @@ public partial class MainWindow : Window
 
             if (ChkAutoCopy.IsChecked == true && !string.IsNullOrWhiteSpace(cleanedOutput))
             {
-                var textToCopy = SmartCopyService.GetSmartCopyText(cleanedOutput, _currentMode);
+                var textToCopy = SmartCopyService.GetSmartCopyText(cleanedOutput, requestMode, requestDraft);
                 Clipboard.SetText(textToCopy);
                 TxtStatus.Text = "Complete & auto-copied to clipboard!";
             }
@@ -2082,9 +2363,12 @@ public partial class MainWindow : Window
         {
             _typingAnimationTimer?.Stop();
             _typingAnimationTimer = null;
-            TxtResultEmpty.Text = string.Empty;
-            TxtResultEmpty.Visibility = string.IsNullOrEmpty(_accumulatedResult) ? Visibility.Visible : Visibility.Collapsed;
-            TxtResult.Text = _accumulatedResult;
+            if (_currentMode == requestMode)
+            {
+                TxtResultEmpty.Text = string.Empty;
+                TxtResultEmpty.Visibility = string.IsNullOrEmpty(_accumulatedResult) ? Visibility.Visible : Visibility.Collapsed;
+                TxtResult.Text = _accumulatedResult;
+            }
             TxtStatus.Text = "Stopped by user";
             ShowNotificationBanner("Generation stopped by user.", false);
         }
@@ -2092,8 +2376,11 @@ public partial class MainWindow : Window
         {
             _typingAnimationTimer?.Stop();
             _typingAnimationTimer = null;
-            TxtResultEmpty.Text = string.Empty;
-            TxtResultEmpty.Visibility = string.IsNullOrEmpty(_accumulatedResult) ? Visibility.Visible : Visibility.Collapsed;
+            if (_currentMode == requestMode)
+            {
+                TxtResultEmpty.Text = string.Empty;
+                TxtResultEmpty.Visibility = string.IsNullOrEmpty(_accumulatedResult) ? Visibility.Visible : Visibility.Collapsed;
+            }
             TxtStatus.Text = $"Error: {ex.Message}";
             ShowNotificationBanner(ex.Message, false);
         }
@@ -2106,6 +2393,7 @@ public partial class MainWindow : Window
             UpdateSystemMetricsUI();
             BtnImprove.Visibility = Visibility.Visible;
             BtnStop.Visibility = Visibility.Collapsed;
+            UpdateResultActionButtons();
             _streamCts?.Dispose();
             _streamCts = null;
         }
@@ -2135,20 +2423,11 @@ public partial class MainWindow : Window
         // Standard line height to match TxtResult without vertical stretching
         var paragraph = new Paragraph { Margin = new Thickness(0) };
 
-        // Theme-adaptive diff colors for crisp readability in both Dark and Light mode
-        var addedBg = _isLightThemeEffective
-            ? new SolidColorBrush(Color.FromArgb(55, 22, 163, 74))
-            : new SolidColorBrush(Color.FromArgb(60, 34, 197, 94));
-        var addedFg = _isLightThemeEffective
-            ? new SolidColorBrush(Color.FromRgb(21, 128, 61))
-            : new SolidColorBrush(Color.FromRgb(74, 222, 128));
-
-        var removedBg = _isLightThemeEffective
-            ? new SolidColorBrush(Color.FromArgb(50, 220, 38, 38))
-            : new SolidColorBrush(Color.FromArgb(60, 239, 68, 68));
-        var removedFg = _isLightThemeEffective
-            ? new SolidColorBrush(Color.FromRgb(185, 28, 28))
-            : new SolidColorBrush(Color.FromRgb(252, 165, 165));
+        // Pre-frozen theme-adaptive diff brushes for crisp readability in both Dark and Light mode
+        var addedBg = _isLightThemeEffective ? LightDiffAddedBg : DarkDiffAddedBg;
+        var addedFg = _isLightThemeEffective ? LightDiffAddedFg : DarkDiffAddedFg;
+        var removedBg = _isLightThemeEffective ? LightDiffRemovedBg : DarkDiffRemovedBg;
+        var removedFg = _isLightThemeEffective ? LightDiffRemovedFg : DarkDiffRemovedFg;
 
         bool hasChanges = diffTokens.Any(t => t.Type == DiffTokenType.Added || t.Type == DiffTokenType.Removed);
         bool isIdentical = !hasChanges || string.Equals(original.Trim(), modified.Trim(), StringComparison.Ordinal);
@@ -2162,12 +2441,8 @@ public partial class MainWindow : Window
 
                 var banner = new Border
                 {
-                    Background = _isLightThemeEffective
-                        ? new SolidColorBrush(Color.FromRgb(240, 253, 244))
-                        : new SolidColorBrush(Color.FromArgb(40, 34, 197, 94)),
-                    BorderBrush = _isLightThemeEffective
-                        ? new SolidColorBrush(Color.FromRgb(22, 163, 74))
-                        : new SolidColorBrush(Color.FromArgb(120, 34, 197, 94)),
+                    Background = _isLightThemeEffective ? LightDiffIdenticalBg : DarkDiffIdenticalBg,
+                    BorderBrush = _isLightThemeEffective ? LightCtxBorder : DarkDiffIdenticalBorder,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(14, 10, 14, 10),
@@ -2297,18 +2572,56 @@ public partial class MainWindow : Window
 
     #endregion
 
-    #region Copy Actions
+    #region Copy & Iterative Workflow Actions
 
     private void BtnSmartCopy_Click(object sender, RoutedEventArgs e)
     {
         var text = TxtResult.Text;
         if (string.IsNullOrWhiteSpace(text)) return;
 
-        var smartText = SmartCopyService.GetSmartCopyText(text, _currentMode);
+        var smartText = SmartCopyService.GetSmartCopyText(text, _currentMode, TxtDraft.Text);
         Clipboard.SetText(smartText);
         TxtStatus.Text = _currentMode == AppMode.DetailedReview
             ? "Copied CORRECTED section to clipboard"
             : "Copied result to clipboard";
+    }
+
+    private void BtnCopyConcise_Click(object sender, RoutedEventArgs e)
+    {
+        var text = TxtResult.Text;
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        var concise = SmartCopyService.ExtractConciseSection(text, TxtDraft.Text);
+        if (string.IsNullOrWhiteSpace(concise)) return;
+
+        Clipboard.SetText(concise);
+        TxtStatus.Text = "Copied CONCISE version to clipboard";
+    }
+
+    private void BtnUseAsDraft_Click(object sender, RoutedEventArgs e)
+    {
+        UseResultAsDraft();
+    }
+
+    public void UseResultAsDraft()
+    {
+        var text = TxtResult.Text;
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        var cleanDraft = SmartCopyService.GetSmartCopyText(text, _currentMode, TxtDraft.Text);
+        if (string.IsNullOrWhiteSpace(cleanDraft)) return;
+
+        if (_currentMode == AppMode.Summarize || _currentMode == AppMode.Brainstorm)
+        {
+            // Move into QuickFix reply draft so the agent can refine, shorten, or rephrase it right away
+            _replyDraftBuffer = cleanDraft;
+            SetMode(AppMode.QuickFix);
+        }
+
+        TxtDraft.Text = cleanDraft;
+        TxtDraft.CaretIndex = TxtDraft.Text.Length;
+        TxtDraft.Focus();
+        TxtStatus.Text = "Moved result to Draft for further refinement";
     }
 
     #endregion
@@ -2317,6 +2630,10 @@ public partial class MainWindow : Window
 
     private void BtnHistory_Click(object sender, RoutedEventArgs e)
     {
+        if (TxtHistorySearch != null)
+        {
+            TxtHistorySearch.Text = string.Empty;
+        }
         RenderHistoryList();
         OverlayHistory.Visibility = Visibility.Visible;
     }
@@ -2333,6 +2650,26 @@ public partial class MainWindow : Window
         UpdateHistoryBadge();
     }
 
+    private void TxtHistorySearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (TxtHistorySearchWatermark != null && TxtHistorySearch != null)
+        {
+            bool hasQuery = !string.IsNullOrEmpty(TxtHistorySearch.Text);
+            TxtHistorySearchWatermark.Visibility = hasQuery ? Visibility.Collapsed : Visibility.Visible;
+            if (BtnClearHistorySearch != null)
+            {
+                BtnClearHistorySearch.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+        RenderHistoryList();
+    }
+
+    private void BtnClearHistorySearch_Click(object sender, RoutedEventArgs e)
+    {
+        TxtHistorySearch?.Clear();
+        TxtHistorySearch?.Focus();
+    }
+
     private void UpdateHistoryBadge()
     {
         TxtHistoryCount.Text = _settingsService.Settings.RecentHistory.Count.ToString();
@@ -2341,14 +2678,25 @@ public partial class MainWindow : Window
 
     private void RenderHistoryList()
     {
+        if (ListHistoryItems == null) return;
         ListHistoryItems.Children.Clear();
-        var history = _settingsService.Settings.RecentHistory;
+        var allHistory = _settingsService.Settings.RecentHistory;
+        var query = TxtHistorySearch?.Text;
+        var history = string.IsNullOrWhiteSpace(query)
+            ? allHistory
+            : allHistory.Where(h => h.MatchesSearch(query)).ToList();
+
+        if (TxtHistorySubheader != null)
+        {
+            var storageNote = _settingsService.Settings.SaveHistoryToDisk ? "last 20 checks" : "RAM-only session";
+            TxtHistorySubheader.Text = $" ({storageNote})";
+        }
 
         if (history.Count == 0)
         {
             ListHistoryItems.Children.Add(new TextBlock
             {
-                Text = "No history items yet.",
+                Text = allHistory.Count == 0 ? "No history items yet." : $"No history items matching \"{query?.Trim()}\".",
                 Foreground = (SolidColorBrush)FindResource("TextMutedBrush"),
                 FontStyle = FontStyles.Italic,
                 Margin = new Thickness(10)
@@ -2372,7 +2720,7 @@ public partial class MainWindow : Window
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var contentStack = new StackPanel();
+            var contentStack = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
 
             var topRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
             topRow.Children.Add(new Border
@@ -2380,7 +2728,7 @@ public partial class MainWindow : Window
                 Background = (SolidColorBrush)FindResource("AccentActiveBrush"),
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(6, 1, 6, 1),
-                Margin = new Thickness(0, 0, 8, 0),
+                Margin = new Thickness(0, 0, 6, 0),
                 Child = new TextBlock
                 {
                     Text = item.Mode.ToString(),
@@ -2389,6 +2737,26 @@ public partial class MainWindow : Window
                     Foreground = (SolidColorBrush)FindResource("AccentBrush")
                 }
             });
+
+            if (item.Tone.HasValue && item.Mode != AppMode.Summarize && item.Tone.Value != TonePreset.Standard)
+            {
+                topRow.Children.Add(new Border
+                {
+                    Background = (SolidColorBrush)FindResource("BgPillBrush"),
+                    BorderBrush = (SolidColorBrush)FindResource("BorderBrush"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(5, 0.5, 5, 0.5),
+                    Margin = new Thickness(0, 0, 6, 0),
+                    Child = new TextBlock
+                    {
+                        Text = item.Tone.Value.ToString(),
+                        FontSize = 9.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = (SolidColorBrush)FindResource("TextSecondaryBrush")
+                    }
+                });
+            }
 
             topRow.Children.Add(new TextBlock
             {
@@ -2420,7 +2788,7 @@ public partial class MainWindow : Window
             Grid.SetColumn(contentStack, 0);
             grid.Children.Add(contentStack);
 
-            // Action Buttons
+            // Action Buttons (Restore, Copy, Delete X)
             var btnStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
             var btnRestore = new Button
@@ -2434,6 +2802,11 @@ public partial class MainWindow : Window
             };
             btnRestore.Click += (_, _) =>
             {
+                if (item.Tone.HasValue)
+                {
+                    _currentTone = item.Tone.Value;
+                    UpdateToneHighlights();
+                }
                 SetMode(item.Mode);
                 TxtDraft.Text = item.OriginalText;
                 if (!string.IsNullOrEmpty(item.ContextText))
@@ -2464,6 +2837,7 @@ public partial class MainWindow : Window
                 {
                     RenderMarkdownView(item.ResultText);
                 }
+                UpdateResultActionButtons();
                 OverlayHistory.Visibility = Visibility.Collapsed;
             };
 
@@ -2473,16 +2847,34 @@ public partial class MainWindow : Window
                 FontSize = 11,
                 Style = (Style)FindResource("DarkPillButton"),
                 Padding = new Thickness(8, 4, 8, 4),
+                Margin = new Thickness(0, 0, 6, 0),
                 Cursor = Cursors.Hand
             };
             btnCopy.Click += (_, _) =>
             {
-                Clipboard.SetText(SmartCopyService.GetSmartCopyText(item.ResultText, item.Mode));
+                Clipboard.SetText(SmartCopyService.GetSmartCopyText(item.ResultText, item.Mode, item.OriginalText));
                 TxtStatus.Text = "Copied item from history";
+            };
+
+            var btnDelete = new Button
+            {
+                Content = "✕",
+                FontSize = 10.5,
+                Style = (Style)FindResource("DarkPillButton"),
+                Padding = new Thickness(7, 4, 7, 4),
+                Cursor = Cursors.Hand,
+                ToolTip = "Remove this item from history"
+            };
+            btnDelete.Click += (_, _) =>
+            {
+                _settingsService.RemoveHistoryItem(item.Id);
+                RenderHistoryList();
+                UpdateHistoryBadge();
             };
 
             btnStack.Children.Add(btnRestore);
             btnStack.Children.Add(btnCopy);
+            btnStack.Children.Add(btnDelete);
 
             Grid.SetColumn(btnStack, 1);
             grid.Children.Add(btnStack);

@@ -22,6 +22,13 @@ public class AppSettings
     public bool AutoCopy { get; set; } = true;
     public AppMode DefaultMode { get; set; } = AppMode.QuickFix;
     public AppTheme Theme { get; set; } = AppTheme.System;
+    public TonePreset LastTone { get; set; } = TonePreset.Standard;
+    public bool AlwaysOnTop { get; set; } = false;
+    public bool SaveHistoryToDisk { get; set; } = true;
+    public double WindowWidth { get; set; } = 720;
+    public double WindowHeight { get; set; } = 820;
+    public double? WindowLeft { get; set; } = null;
+    public double? WindowTop { get; set; } = null;
     public Dictionary<string, string> ThinkingModePerModel { get; set; } = new();
     public Dictionary<string, string> CustomSystemPrompts { get; set; } = new();
     public List<HistoryItem> RecentHistory { get; set; } = new();
@@ -192,9 +199,21 @@ Format guidelines:
 - If <context></context> contains specific instructions or focus areas, follow them directly.
 - Be objective and accurate. Do not assume or hallucinate details not present in the text.";
 
-    public string GetSystemPrompt(AppMode mode)
+    public const string PromptKeyQuickFix = "QuickFix";
+    public const string PromptKeyBrainstorm = "Brainstorm";
+    public const string PromptKeyDetailedReview = "DetailedReview";
+    public const string PromptKeySummarize = "Summarize";
+    public const string PromptKeyRephrase = "Rephrase";
+    public const string PromptKeyInternal = "Internal";
+    public const string PromptKeyInternalBrainstorm = "InternalBrainstorm";
+    public const string PromptKeyInternalDetailedReview = "InternalDetailedReview";
+
+    public string GetSystemPrompt(AppMode mode) => GetPromptByKey(mode.ToString());
+
+    public void SetSystemPrompt(AppMode mode, string? prompt) => SetPromptByKey(mode.ToString(), prompt);
+
+    public string GetPromptByKey(string key)
     {
-        var key = mode.ToString();
         if (CustomSystemPrompts.TryGetValue(key, out var prompt) && !string.IsNullOrWhiteSpace(prompt))
         {
             // Auto-migrate legacy cached default prompts that restricted <context> from instructions
@@ -209,13 +228,12 @@ Format guidelines:
             }
         }
 
-        return GetDefaultPrompt(mode);
+        return GetDefaultPromptByKey(key);
     }
 
-    public void SetSystemPrompt(AppMode mode, string? prompt)
+    public void SetPromptByKey(string key, string? prompt)
     {
-        var key = mode.ToString();
-        if (string.IsNullOrWhiteSpace(prompt) || prompt == GetDefaultPrompt(mode))
+        if (string.IsNullOrWhiteSpace(prompt) || prompt == GetDefaultPromptByKey(key))
         {
             CustomSystemPrompts.Remove(key);
         }
@@ -225,12 +243,18 @@ Format guidelines:
         }
     }
 
-    public static string GetDefaultPrompt(AppMode mode) => mode switch
+    public static string GetDefaultPrompt(AppMode mode) => GetDefaultPromptByKey(mode.ToString());
+
+    public static string GetDefaultPromptByKey(string key) => key switch
     {
-        AppMode.QuickFix => DefaultQuickFixPrompt,
-        AppMode.Brainstorm => DefaultBrainstormPrompt,
-        AppMode.DetailedReview => DefaultDetailedReviewPrompt,
-        AppMode.Summarize => DefaultSummarizePrompt,
+        PromptKeyQuickFix => DefaultQuickFixPrompt,
+        PromptKeyBrainstorm => DefaultBrainstormPrompt,
+        PromptKeyDetailedReview => DefaultDetailedReviewPrompt,
+        PromptKeySummarize => DefaultSummarizePrompt,
+        PromptKeyRephrase => DefaultRephrasePrompt,
+        PromptKeyInternal => DefaultInternalPrompt,
+        PromptKeyInternalBrainstorm => DefaultInternalBrainstormPrompt,
+        PromptKeyInternalDetailedReview => DefaultInternalDetailedReviewPrompt,
         _ => DefaultQuickFixPrompt
     };
 }
